@@ -4,14 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Residencial Boa Esperança — Gestão de Aluguéis</title>
-<link rel="icon" type="image/png" href="img/favicon.png"><link rel="apple-touch-icon" href="img/favicon.png"><meta name="theme-color" content="#123528">
+<link rel="icon" type="image/png" href="img/favicon.png"><link rel="apple-touch-icon" href="img/app-180.png"><link rel="manifest" href="manifest.webmanifest"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Boa Esperança"><meta name="theme-color" content="#123528">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600;9..144,700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-<meta name="theme-color" content="#0b3d2e">
 <style>
 :root{
   --bg:#f5efe6;--card:#fffdf9;--ink:#1f2a26;--muted:#6d7570;--line:#e8dfd2;
@@ -337,6 +336,54 @@ const FIREBASE_CONFIG = {
   messagingSenderId: '156199361919',
   appId: '1:156199361919:web:dcbc0c598e91c1671f4e4a'
 };
+const NOTIFY_URL = 'https://servidor-156199361919.southamerica-east1.run.app/notificar';
+/* Avisos por e-mail: o servidor confere quem está logado e monta o e-mail com os dados do sistema */
+async function notify(tipo, extra = {}) {
+  try {
+    const tk = await S.auth.currentUser.getIdToken();
+    const r = await fetch(NOTIFY_URL, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + tk }, body: JSON.stringify({ tipo, ...extra }) });
+    return await r.json().catch(() => ({ ok: false }));
+  } catch (e) { return { ok: false, erro: e.message }; }
+}
+const mailToast = (j, okMsg, failMsg) => toast(j && j.ok && j.enviado ? okMsg : (failMsg || 'Salvo, mas o e-mail de aviso não foi enviado.'));
+/* Acesso pessoal: só um aparelho conectado por inquilino (o último login derruba o anterior) */
+function sessId() {
+  try { let v = localStorage.getItem('rbe-sess'); if (!v) { v = (crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2)); localStorage.setItem('rbe-sess', v); } return v; }
+  catch { return S._sid || (S._sid = Date.now() + '-' + Math.random().toString(36).slice(2)); }
+}
+function devName() {
+  const ua = navigator.userAgent || '';
+  const os = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows' : /Mac/.test(ua) ? 'Mac' : /Linux/.test(ua) ? 'Linux' : 'Aparelho';
+  const br = /Edg\//.test(ua) ? 'Edge' : /SamsungBrowser/.test(ua) ? 'Samsung Internet' : /CriOS|Chrome\//.test(ua) ? 'Chrome' : /FxiOS|Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : 'navegador';
+  return `${os} • ${br}${matchMedia('(display-mode: standalone)').matches ? ' (app)' : ''}`;
+}
+function markFresh() { try { sessionStorage.setItem('rbe-fresh', '1'); } catch {} }
+function sessCheck(p) { // devolve true se este aparelho foi desconectado
+  const mine = sessId(); const cur = p && p.session && p.session.id;
+  if (cur === mine) { S.sessOk = true; return false; }
+  let fresh = false; try { fresh = sessionStorage.getItem('rbe-fresh') === '1'; } catch {}
+  if (!cur || (!S.sessOk && fresh)) {
+    S.sessOk = true; try { sessionStorage.removeItem('rbe-fresh'); } catch {}
+    S.db.doc('portal/' + S.me).update({ session: { id: mine, at: new Date().toISOString(), device: devName() } }).catch(() => {});
+    return false;
+  }
+  const dev = p.session.device ? ` (${p.session.device})` : '';
+  S.kickMsg = `Sua conta foi aberta em outro aparelho${esc(dev)} e este foi desconectado. O acesso ao portal é pessoal e intransferível: fica ativo em um aparelho por vez. Se não foi você, entre de novo e avise a administração.`;
+  unsubs.forEach(f => { try { f(); } catch {} }); unsubs = [];
+  S.auth.signOut(); return true;
+}
+/* Instalar como app no celular */
+let installEvt = null;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; try { renderWho(); } catch {} });
+window.addEventListener('appinstalled', () => { installEvt = null; toast('App instalado! Procure o ícone na tela inicial.'); try { renderWho(); } catch {} });
+const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent || '') || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+async function installApp() {
+  if (installEvt) { installEvt.prompt(); try { await installEvt.userChoice; } catch {} installEvt = null; renderWho(); return; }
+  openModal('Instalar o app no celular', isIOS()
+    ? `<div class="stack"><p style="margin:0">No iPhone, use o <b>Safari</b>:</p><ol style="margin:0;padding-left:20px;line-height:1.8"><li>Toque no botão <b>Compartilhar</b> (quadrado com a seta para cima, na barra de baixo).</li><li>Role e toque em <b>Adicionar à Tela de Início</b>.</li><li>Toque em <b>Adicionar</b>. Pronto: o ícone do Residencial aparece junto com seus apps.</li></ol></div>`
+    : `<div class="stack"><p style="margin:0">No Android, use o <b>Chrome</b>:</p><ol style="margin:0;padding-left:20px;line-height:1.8"><li>Toque nos <b>três pontinhos</b> no canto de cima.</li><li>Toque em <b>Instalar app</b> (ou <b>Adicionar à tela inicial</b>).</li><li>Confirme. O ícone do Residencial aparece junto com seus apps.</li></ol></div>`);
+}
 const OWNER_EMAIL = 'giovanni.abds@gmail.com';
 let unsubs = [];
 const emailKey = (e) => String(e || '').trim().toLowerCase();
@@ -350,11 +397,13 @@ async function init() {
   // Conclusão do login pelo link enviado por e-mail
   if (S.auth.isSignInWithEmailLink(location.href)) {
     let email = ''; try { email = localStorage.getItem('rbe-login-email') || ''; } catch {}
+    markFresh();
     if (!email) { renderEmailConfirm(); }
     else await finishEmailLink(email);
   }
   try { await S.auth.getRedirectResult(); } catch (e) { if (e && e.code !== 'auth/no-auth-event') toast(loginError(e)); }
   S.auth.onAuthStateChanged(onUser);
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
   window.addEventListener('hashchange', render);
 }
 async function finishEmailLink(email) {
@@ -379,9 +428,10 @@ function loginError(e) {
 }
 async function onUser(user) {
   unsubs.forEach(f => { try { f(); } catch {} }); unsubs = [];
-  S.loaded = false; S.units = {}; S.portal = null; S.error = '';
+  S.loaded = false; S.units = {}; S.portal = null; S.error = ''; S.sessOk = false;
   if (!user) { S.me = null; S.isAdmin = false; S.isOwner = false; renderWho(); renderLogin(); return; }
-  S.me = emailKey(user.email); S.isOwner = S.me === OWNER_EMAIL;
+  S.me = emailKey(user.email); S.isOwner = S.me === OWNER_EMAIL; S.kickMsg = '';
+  if (S.isOwner) S.db.doc('admins/' + S.me).set({ owner: true }, { merge: true }).catch(() => {}); // dono também recebe os avisos
   S.isAdmin = S.isOwner;
   if (!S.isAdmin) { try { S.isAdmin = (await S.db.doc('admins/' + S.me).get()).exists; } catch { S.isAdmin = false; } }
   renderWho(); render();
@@ -400,21 +450,22 @@ async function onUser(user) {
   } else {
     unsubs.push(S.db.collection('tickets').where('email', '==', S.me).onSnapshot(snap => { S.tickets = snap.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt))); render(); }, () => {}));
     unsubs.push(S.db.doc('portal/' + S.me).onSnapshot(snap => {
-      S.portal = snap.exists ? snap.data() : null; clearTimeout(timer); S.loaded = true; render();
+      S.portal = snap.exists ? snap.data() : null; if (S.portal && sessCheck(S.portal)) return; clearTimeout(timer); S.loaded = true; render();
     }, () => { clearTimeout(timer); S.portal = null; S.loaded = true; render(); }));
   }
 }
 function renderWho() {
   const w = $('#who');
   if (!S.me) { w.innerHTML = ''; return; }
-  w.innerHTML = `<span>${esc(S.me)}</span><button class="btn sm" id="logout" style="background:rgba(255,255,255,.15);color:#fff;border-color:transparent">Sair</button>`;
-  $('#logout').onclick = () => S.auth.signOut();
+  w.innerHTML = `${!isStandalone() && (installEvt || isIOS() || /Android/.test(navigator.userAgent)) ? '<button class="btn sm" id="instApp" style="background:#c9a227;color:#123528;border-color:transparent;font-weight:700">📲 Instalar app</button>' : ''}<span>${esc(S.me)}</span><button class="btn sm" id="logout" style="background:rgba(255,255,255,.15);color:#fff;border-color:transparent">Sair</button>`;
+  $('#logout').onclick = () => S.auth.signOut(); const ia = $('#instApp'); if (ia) ia.onclick = installApp;
 }
 function renderLogin() {
   $('#tabs').innerHTML = ''; $('#brandSub').textContent = 'Gestão de aluguéis • Portal do Inquilino'; paintHero(); document.body.classList.add('is-login');
   $('#app').innerHTML = `<div class="stack" style="max-width:520px;margin:6px auto 30px">
     <img src="img/emblema-horizontal.png" alt="Residencial Boa Esperança — Kitnets • Cuiabá, a Cidade Verde" style="width:100%;display:block;border-radius:22px;box-shadow:0 14px 34px rgba(0,0,0,.35)">
     <div class="card stack">
+    ${S.kickMsg ? `<div class="notice n-warn small">${S.kickMsg}</div>` : ''}
     <h2 style="margin:0">Portal do Inquilino</h2>
     <p class="small muted" style="margin:0">Contrato, Pix, recibos e manutenção em um só lugar. Entre com o mesmo e-mail que você informou à administração.</p>
     <button class="btn pri" id="gLogin" style="justify-content:center;padding:12px">Entrar com Google (Gmail)</button>
@@ -425,7 +476,7 @@ function renderLogin() {
     <p class="center tiny muted" style="margin:0">Residencial Boa Esperança • R. Dr. Luís Felipe Sabóia Ribeiro, 493 — Cuiabá/MT</p>
   </div>`;
   $('#gLogin').onclick = async () => {
-    const prov = new firebase.auth.GoogleAuthProvider(); prov.setCustomParameters({ prompt: 'select_account' });
+    const prov = new firebase.auth.GoogleAuthProvider(); prov.setCustomParameters({ prompt: 'select_account' }); markFresh();
     try { await S.auth.signInWithPopup(prov); }
     catch (e) { if (e && (e.code === 'auth/popup-blocked' || e.code === 'auth/operation-not-supported-in-this-environment')) S.auth.signInWithRedirect(prov); else toast(loginError(e)); }
   };
@@ -566,13 +617,49 @@ function openUnit(id, tab = 'dados') { S.openUnit = id; S.unitTab = tab; renderU
 function renderUnitModal(isRefresh) {
   const u = S.units[S.openUnit]; if (!u) return;
   if (isRefresh && (S.unitTab === 'dados' && $('#unitForm') || S.unitTab === 'digital' && $('#rnForm'))) return; // não apaga o que está sendo digitado
-  const tabs = [['dados', 'Dados e contrato'], ['digital', 'Contrato digital'], ['pagamentos', 'Pagamentos e recibos'], ['vistoria', 'Vistoria']];
+  const tabs = [['dados', 'Dados e contrato'], ['digital', 'Contrato digital'], ['pagamentos', 'Pagamentos e recibos'], ['vistoria', 'Vistoria'], ['avisos', 'Avisos e acesso']];
   openModal(`Kitnet ${esc(u.number)} ${u.status === 'occupied' ? '— ' + esc(u.tenantName || '') : '(vaga)'}`,
     `<div class="mtabs" style="margin:-16px -16px 16px">${tabs.map(([k, l]) => `<button data-t="${k}" class="${k === S.unitTab ? 'on' : ''}">${l}</button>`).join('')}</div><div id="uBody"></div>`, true);
   $('#mBody').querySelectorAll('[data-t]').forEach(b => b.onclick = () => { S.unitTab = b.dataset.t; renderUnitModal(false); });
-  if (S.unitTab === 'vistoria') unitVistoriaTab(u); else if (S.unitTab === 'pagamentos') unitPayTab(u); else if (S.unitTab === 'digital') unitDigitalTab(u); else unitDataTab(u);
+  if (S.unitTab === 'avisos') unitAvisoTab(u); else if (S.unitTab === 'vistoria') unitVistoriaTab(u); else if (S.unitTab === 'pagamentos') unitPayTab(u); else if (S.unitTab === 'digital') unitDigitalTab(u); else unitDataTab(u);
 }
 
+const AVISO_MODELOS = [
+  ['Atualize seus dados cadastrais', 'Precisamos que você atualize alguns dados do seu cadastro:\n\n- \n\nResponda este e-mail ou mande pelo WhatsApp da administração. Obrigado!'],
+  ['Aviso da administração', ''],
+  ['Lembrete do aluguel', 'Passando para lembrar que o aluguel deste mês vence em breve. O Pix está disponível no portal.']
+];
+function avisoForm(id) {
+  return `<form class="card stack" id="${id}">
+    <div><label class="f">Assunto</label><select class="i" name="modelo">${AVISO_MODELOS.map(([a], i) => `<option value="${i}">${esc(a)}</option>`).join('')}</select></div>
+    <div><label class="f">Mensagem</label><textarea class="i" name="texto" rows="5" maxlength="2000" required>${esc(AVISO_MODELOS[0][1])}</textarea></div>
+    <div class="row" style="justify-content:flex-end"><button class="btn pri">Enviar por e-mail</button></div></form>`;
+}
+function bindAvisoForm(id, unitId, alvo) {
+  const fm = $('#' + id); if (!fm) return;
+  fm.modelo.onchange = () => { fm.texto.value = AVISO_MODELOS[Number(fm.modelo.value)][1]; fm.texto.focus(); };
+  fm.onsubmit = async (e) => {
+    e.preventDefault(); const b = fm.querySelector('button.pri'); const texto = fm.texto.value.trim();
+    if (texto.length < 3) return toast('Escreva a mensagem.');
+    b.disabled = true; b.textContent = 'Enviando…';
+    const j = await notify('aviso', { unitId, assunto: AVISO_MODELOS[Number(fm.modelo.value)][0], texto });
+    b.disabled = false; b.textContent = 'Enviar por e-mail';
+    if (j.ok && j.enviado) { toast(`E-mail enviado para ${alvo}${j.enviado > 1 ? ` (${j.enviado} inquilinos)` : ''} ✉️`); fm.texto.value = ''; }
+    else toast('Não foi possível enviar: ' + ((j.erros && j.erros[0]) || j.erro || 'erro'));
+  };
+}
+function unitAvisoTab(u) {
+  const p = S.portals && S.portals[emailKey(u.email)] || {}; const ss = p.session;
+  if (u.status !== 'occupied' || !u.email) { $('#uBody').innerHTML = `<div class="notice n-warn">Cadastre o inquilino e o e-mail de acesso na aba “Dados e contrato” para enviar avisos.</div>`; return; }
+  $('#uBody').innerHTML = `<div class="stack">
+    <div class="card stack"><h3 style="margin:0">Aparelho conectado</h3>
+      <div class="small">${ss ? `📱 <b>${esc(ss.device || 'Aparelho')}</b> — desde ${br(String(ss.at).slice(0, 10))} às ${String(ss.at).slice(11, 16)} (UTC)` : '<span class="muted">Nenhum acesso registrado ainda.</span>'}</div>
+      <div class="tiny muted">O acesso é pessoal: só um aparelho fica conectado por vez. Se o inquilino entrar em outro, o anterior é desconectado na hora.</div>
+      ${ss ? '<div class="row"><button class="btn sm danger" id="kickDev">Desconectar este aparelho</button></div>' : ''}</div>
+    <div class="stack"><h3 style="margin:0">Enviar aviso por e-mail para ${esc(firstName(u.tenantName))}</h3><div class="tiny muted">Vai para ${esc(u.email)}. Os avisos automáticos (manutenção, contrato e vistoria) já saem sozinhos.</div>${avisoForm('avForm')}</div></div>`;
+  bindAvisoForm('avForm', u.id, firstName(u.tenantName));
+  const k = $('#kickDev'); if (k) k.onclick = async () => { try { await S.db.doc('portal/' + emailKey(u.email)).update({ session: { id: 'admin-' + Date.now(), at: new Date().toISOString(), device: 'desconectado pela administração' } }); toast('Aparelho desconectado.'); setTimeout(() => renderUnitModal(false), 400); } catch { toast('Não foi possível desconectar.'); } };
+}
 function unitDataTab(u) {
   const occ = u.status === 'occupied';
   $('#uBody').innerHTML = `
@@ -820,7 +907,7 @@ function unitDigitalTab(u) {
     if (f.get('e') <= f.get('s')) return toast('O término precisa ser depois do início.');
     try { busy(b, 'Enviando…'); const up = await uploadPdf(f.get('pdf'), { unitId: u.id, email: emailKey(u.email), kind: 'draft' });
       await saveUnit(u, { renewal: { status: 'sent', draftId: up.id, draftName: up.name, kind: f.get('k') || 'renov', newStart: f.get('s'), newEnd: f.get('e'), newRent: r2(f.get('rent')), sentAt: new Date().toISOString() } });
-      toast('Enviado! Avise o inquilino pelo WhatsApp.'); fm.remove(); renderUnitModal(false); } catch (err) { toast(err.message || 'Erro ao enviar.'); b.disabled = false; b.textContent = 'Enviar para o inquilino assinar'; } };
+      fm.remove(); renderUnitModal(false); mailToast(await notify('contrato', { unitId: u.id }), 'Enviado! O inquilino recebeu um e-mail de aviso ✉️', 'Enviado! (o e-mail não saiu — avise pelo WhatsApp)'); } catch (err) { toast(err.message || 'Erro ao enviar.'); b.disabled = false; b.textContent = 'Enviar para o inquilino assinar'; } };
   const d1 = $('#dlDraft'); if (d1) d1.onclick = () => downloadFile(r.draftId, r.draftName);
   const d2 = $('#dlSigned'); if (d2) d2.onclick = () => downloadFile(r.signedId, r.signedName);
   const c = $('#rnCancel'); if (c) c.onclick = async () => { await saveUnit(u, { renewal: null }); toast('Envio cancelado.'); renderUnitModal(false); };
@@ -879,7 +966,7 @@ function unitVistoriaTab(u) {
     try { for (let i = 0; i < fs.length; i++) { b.textContent = 'Enviando ' + (i + 1) + '/' + fs.length + '…'; ids.push(await uploadPhotoFile(fs[i], { unitId: u.id, email: emailKey(u.email), kind: 'vistoria' })); }
       await saveUnit(u, { vistoria: { ...v, photos: ids } }); toast('Fotos adicionadas.'); renderUnitModal(false);
     } catch (err) { toast(err.message || 'Erro ao enviar fotos.'); b.disabled = false; b.textContent = 'Adicionar fotos'; } };
-  const sd = $('#vSend'); if (sd) sd.onclick = async () => { await saveUnit(u, { vistoria: { ...v, sentAt: new Date().toISOString() } }); toast('Enviado! Avise o inquilino pelo WhatsApp.'); renderUnitModal(false); };
+  const sd = $('#vSend'); if (sd) sd.onclick = async () => { await saveUnit(u, { vistoria: { ...v, sentAt: new Date().toISOString() } }); renderUnitModal(false); mailToast(await notify('vistoria', { unitId: u.id }), 'Enviado! O inquilino recebeu um e-mail com o prazo de 5 dias ✉️', 'Enviado! (o e-mail não saiu — avise pelo WhatsApp)'); };
   const cl = $('#vClear'); if (cl) cl.onclick = async () => { if (!confirm('Apagar todas as fotos da vistoria desta kitnet?')) return; await saveUnit(u, { vistoria: null }); toast('Fotos removidas.'); renderUnitModal(false); };
 }
 function vistoriaTenantCard(u) {
@@ -893,7 +980,7 @@ function vistoriaTenantCard(u) {
 }
 function bindVistoriaTenant(u) {
   const v = u.vistoria; const box = $('#tvPh'); if (!v || !box) return; loadVistPhotos(v.photos, box);
-  const send = async (status, text) => { try { await S.db.doc('portal/' + S.me).update({ vistoriaAck: { status, text: text || '', at: new Date().toISOString(), sentAt: v.sentAt } }); toast(status === 'ok' ? 'Obrigado! Laudo confirmado.' : 'Divergência enviada à administração.'); } catch (e) { toast('Não foi possível enviar. Tente de novo.'); } };
+  const send = async (status, text) => { try { await S.db.doc('portal/' + S.me).update({ vistoriaAck: { status, text: text || '', at: new Date().toISOString(), sentAt: v.sentAt } }); toast(status === 'ok' ? 'Obrigado! Laudo confirmado.' : 'Divergência enviada à administração.'); notify('vistoria-resposta'); } catch (e) { toast('Não foi possível enviar. Tente de novo.'); } };
   const ok = $('#tvOk'); if (ok) ok.onclick = () => send('ok');
   const no = $('#tvNo'); if (no) no.onclick = () => { $('#tvBox').innerHTML = '<textarea class="i" id="tvTxt" rows="3" placeholder="Descreva o que está diferente (ex.: mancha na parede da cozinha, torneira pingando)"></textarea><div class="row" style="justify-content:flex-end;margin-top:6px"><button class="btn pri" id="tvSendNo">Enviar</button></div>'; $('#tvSendNo').onclick = () => { const t = $('#tvTxt').value.trim(); if (!t) return toast('Descreva a divergência.'); send('contest', t.slice(0, 800)); }; };
 }
@@ -924,7 +1011,7 @@ function bindRenewalTenant(u) {
       b.textContent = 'Enviando…';
       const up = await uploadPdf(f, { unitId: u.unitId, email: S.me, kind: 'signed' });
       await S.db.doc('portal/' + S.me).update({ renewal: { ...r, status: 'signed', signedId: up.id, signedName: up.name, signedAt: new Date().toISOString(), check: { prefix: !!chk.prefix, sig: !!chk.sig, name: !!chk.name }, autoOk: !!chk.ok } });
-      toast(chk.ok ? 'Assinatura conferida! Contrato ativo 🎉' : 'Contrato enviado! A administração vai conferir.'); } catch (e) { toast(e.message && !e.code ? e.message : 'Não foi possível enviar. Tente de novo.'); b.disabled = false; b.textContent = 'Enviar assinado'; } };
+      toast(chk.ok ? 'Assinatura conferida! Contrato ativo 🎉' : 'Contrato enviado! A administração vai conferir.'); notify('contrato-assinado'); } catch (e) { toast(e.message && !e.code ? e.message : 'Não foi possível enviar. Tente de novo.'); b.disabled = false; b.textContent = 'Enviar assinado'; } };
 }
 
 /* ---------- Manutenção ---------- */
@@ -984,7 +1071,8 @@ function renderTickets(admin, force) {
       const patch = { status: st };
       if (txt) patch.updates = [...(t.updates || []), { at: new Date().toISOString(), admin: true, by: S.me, text: txt.slice(0, 1000) }];
       if (st === 'concluido' && t.status !== 'concluido') patch.doneAt = new Date().toISOString();
-      b.disabled = true; try { app.querySelector(`[data-rep="${id}"]`).value = ''; await S.db.doc('tickets/' + id).update(patch); toast('Pedido atualizado. O inquilino já vê no portal.'); renderTickets(true, true); } catch { toast('Não foi possível salvar.'); b.disabled = false; }
+      b.disabled = true; try { app.querySelector(`[data-rep="${id}"]`).value = ''; await S.db.doc('tickets/' + id).update(patch); renderTickets(true, true);
+        if (txt || st !== t.status) mailToast(await notify('chamado-resposta', { id, comTexto: !!txt }), 'Pedido atualizado e inquilino avisado por e-mail ✉️', 'Pedido atualizado (o e-mail não saiu).'); else toast('Pedido atualizado.'); } catch { toast('Não foi possível salvar.'); b.disabled = false; }
     });
   } else {
     const keep = $('#tkForm');
@@ -1015,6 +1103,7 @@ function renderTickets(admin, force) {
           const ref = S.db.collection('tickets').doc(); const p = S.portal;
           await ref.set({ unitId: p.unitId, number: p.number, tenantName: p.tenantName || '', email: S.me, category: f.get('cat'), urgent: f.get('urg') === '1', text: text.slice(0, 2000), photos: tkNew.length, status: 'aberto', createdAt: new Date().toISOString(), updates: [] });
           for (let i = 0; i < tkNew.length; i++) await ref.collection('photos').doc(String(i)).set({ d: tkNew[i] });
+          notify('chamado-novo', { id: ref.id });
           const cfg = S.cfg; e.target.remove(); toast('Pedido enviado! A administração foi avisada.'); renderTickets(false);
           if (cfg.whatsAdmin) { const box = document.createElement('div'); box.className = 'notice n-ok row between'; box.innerHTML = `<span>Pedido registrado ✅ Quer avisar também pelo WhatsApp?</span><a class="btn wa sm" target="_blank" rel="noopener" href="${esc(waLink(cfg.whatsAdmin, `Olá! Abri um pedido de manutenção da Kitnet ${p.number} (${f.get('cat')}) no portal: ${text.slice(0, 200)}`))}">Avisar no WhatsApp</a>`; $('#app .stack').insertBefore(box, $('#tkForm')); }
         } catch (er) { toast('Não foi possível enviar. Tente de novo.'); b.disabled = false; b.textContent = 'Enviar pedido'; }
@@ -1051,7 +1140,7 @@ async function saveUnit(u, patch) {
       await S.db.doc('portal/' + newKey).set({
         unitId: u.id, number: next.number, tenantName: next.tenantName, cpf: next.cpf, status: 'occupied',
         rent: next.rent, hasGarage: !!next.hasGarage, garageFee: next.garageFee, dueDay: next.dueDay,
-        contractStart: next.contractStart, contractEnd: next.contractEnd, contractUrl: next.contractUrl || '', wifiName: next.wifiName || '', wifiPass: next.wifiPass || '', energyUC: next.energyUC || '', contractFileId: next.contractFileId || '', contractFileName: next.contractFileName || '', renewal: next.renewal || null, vistoria: next.vistoria || null, vistoriaAck: (() => { const a = (S.portals && S.portals[newKey] || {}).vistoriaAck; return a && next.vistoria && a.sentAt === next.vistoria.sentAt ? a : null; })(), payments: next.payments || [], asaas: next.asaas || {}, updatedAt: new Date().toISOString()
+        contractStart: next.contractStart, contractEnd: next.contractEnd, contractUrl: next.contractUrl || '', wifiName: next.wifiName || '', wifiPass: next.wifiPass || '', energyUC: next.energyUC || '', contractFileId: next.contractFileId || '', contractFileName: next.contractFileName || '', renewal: next.renewal || null, vistoria: next.vistoria || null, vistoriaAck: (() => { const a = (S.portals && S.portals[newKey] || {}).vistoriaAck; return a && next.vistoria && a.sentAt === next.vistoria.sentAt ? a : null; })(), payments: next.payments || [], asaas: next.asaas || {}, session: (S.portals && S.portals[newKey] || {}).session || null, updatedAt: new Date().toISOString()
       });
     }
   } catch (e) { toast(e && e.code === 'quota_exceeded' ? 'Limite de armazenamento atingido.' : 'Não foi possível salvar. Tente de novo.'); throw e; }
@@ -1087,15 +1176,17 @@ function renderSettings() {
     <p class="small muted" style="margin:0">Fotos do Perfil da Empresa no Google. A primeira aparece no topo da página.</p>
     <div class="photos">${[0, 1, 2].map(i => `<div class="ph" style="background-image:url('${photoUrl(i)}')"></div>`).join('')}</div>
   </div>
+  <div class="stack"><h2 style="margin:0">Aviso para todos os inquilinos</h2><div class="tiny muted">Ex.: falta de água, manutenção na área comum, recado geral. Vai por e-mail para todas as kitnets alugadas.</div>${avisoForm('avAll')}</div>
   <div class="card stack small">
     <h2>Administradores</h2>
     ${S.isOwner ? `<p style="margin:0">Quem estiver nesta lista entra e vê tudo, como você. Use o e-mail com que a pessoa vai entrar (Gmail ou outro).</p>
-    <div class="list">${['<div class="it"><div><b>' + esc(OWNER_EMAIL) + '</b> <span class="tiny muted">(dono)</span></div></div>'].concat((S.admins || []).map(a => `<div class="it"><div>${esc(a)}</div><button class="btn sm danger" data-rmadm="${esc(a)}">Remover</button></div>`)).join('')}</div>
+    <div class="list">${['<div class="it"><div><b>' + esc(OWNER_EMAIL) + '</b> <span class="tiny muted">(dono)</span></div></div>'].concat((S.admins || []).filter(a => a !== OWNER_EMAIL).map(a => `<div class="it"><div>${esc(a)}</div><button class="btn sm danger" data-rmadm="${esc(a)}">Remover</button></div>`)).join('')}</div>
     <div class="row"><input class="i" id="admEmail" type="email" placeholder="email@gmail.com" style="flex:1"><button class="btn pri" id="admAdd">Adicionar administrador</button></div>`
     : `<p style="margin:0">Só o dono (${esc(OWNER_EMAIL)}) pode adicionar ou remover administradores.</p>`}
     <p class="muted" style="margin:0">Inquilinos não entram nesta lista: basta cadastrar o e-mail de cada um na ficha da kitnet. Ao entrar com esse e-mail, ele vê só a kitnet dele.</p>
   </div>
   </div>`;
+  bindAvisoForm('avAll', 'todos', 'todos os inquilinos');
   $('#cfgForm').onsubmit = async (e) => {
     e.preventDefault(); const f = new FormData(e.target);
     const next = { ...S.cfg, pixType: f.get('pixType'), pixKey: String(f.get('pixKey')).trim(), pixHolder: String(f.get('pixHolder')).trim(),

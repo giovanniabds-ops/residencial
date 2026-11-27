@@ -1,0 +1,18 @@
+{
+  "name": "Residencial Boa Esperança",
+  "short_name": "Boa Esperança",
+  "description": "Portal do Inquilino e gestão das kitnets do Residencial Boa Esperança — Cuiabá/MT",
+  "lang": "pt-BR",
+  "id": "./",
+  "start_url": "./?app=1",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0e2c21",
+  "theme_color": "#123528",
+  "icons": [
+    { "src": "img/app-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "img/app-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "img/app-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
