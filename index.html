@@ -138,6 +138,13 @@ body.is-login .center.tiny.muted{color:rgba(255,255,255,.75)}
 .tk .msg.adm{background:var(--green-2)}
 .thumbs-new{display:flex;gap:6px;flex-wrap:wrap}.thumbs-new img{width:64px;height:64px;object-fit:cover;border-radius:10px}
 .lightbox{position:fixed;inset:0;background:rgba(0,0,0,.85);display:grid;place-items:center;z-index:99;cursor:zoom-out}.lightbox img{max-width:94vw;max-height:90vh;border-radius:12px}
+.lightbox img{user-select:none;-webkit-user-drag:none;touch-action:pan-y;cursor:default}
+.lb-nav,.lb-x{position:fixed;border:0;background:rgba(255,255,255,.14);color:#fff;width:52px;height:52px;border-radius:50%;font-size:30px;line-height:1;display:grid;place-items:center;cursor:pointer;backdrop-filter:blur(4px);transition:background .15s}
+.lb-nav:hover,.lb-x:hover{background:rgba(255,255,255,.28)}
+.lb-nav{top:50%;transform:translateY(-50%)}.lb-prev{left:14px}.lb-next{right:14px}
+.lb-x{top:14px;right:14px;width:44px;height:44px;font-size:24px}
+.lb-count{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);color:#fff;background:rgba(0,0,0,.45);padding:5px 12px;border-radius:999px;font-size:13px;letter-spacing:.03em}
+@media(max-width:560px){.lb-nav{width:42px;height:42px;font-size:24px}.lb-prev{left:6px}.lb-next{right:6px}}
 .pay-card{background:linear-gradient(135deg,#0e4d3a,#13664c);color:#fff;border:0}
 .pay-card h2,.pay-card .muted,.pay-card .small{color:#fff}
 .pay-card .muted{opacity:.8}
@@ -934,12 +941,29 @@ async function uploadPhotoFile(file, meta) {
   await ref.collection('chunks').doc('0').set({ d: b64 });
   return ref.id;
 }
+/* Visualizador de fotos: setas na tela, ← → no teclado, arrastar no celular, Esc fecha */
+function openGallery(box, startImg) {
+  const srcs = [...box.querySelectorAll('img')].map(i => i.src); let i = Math.max(0, srcs.indexOf(startImg.src));
+  const lb = document.createElement('div'); lb.className = 'lightbox';
+  const multi = srcs.length > 1;
+  lb.innerHTML = `<img alt="Foto">${multi ? '<button class="lb-nav lb-prev" aria-label="Foto anterior">‹</button><button class="lb-nav lb-next" aria-label="Próxima foto">›</button><div class="lb-count"></div>' : ''}<button class="lb-x" aria-label="Fechar">×</button>`;
+  const im = lb.querySelector('img');
+  const show = () => { im.src = srcs[i]; const c = lb.querySelector('.lb-count'); if (c) c.textContent = `${i + 1} / ${srcs.length}`; };
+  const go = d => { if (!multi) return; i = (i + d + srcs.length) % srcs.length; show(); };
+  const close = () => { lb.remove(); document.removeEventListener('keydown', key); };
+  const key = e => { if (e.key === 'ArrowRight') { e.preventDefault(); go(1); } else if (e.key === 'ArrowLeft') { e.preventDefault(); go(-1); } else if (e.key === 'Escape') close(); };
+  lb.onclick = e => { if (e.target === lb || e.target.classList.contains('lb-x')) close(); };
+  if (multi) { lb.querySelector('.lb-prev').onclick = e => { e.stopPropagation(); go(-1); }; lb.querySelector('.lb-next').onclick = e => { e.stopPropagation(); go(1); }; }
+  let x0 = null; im.addEventListener('touchstart', e => { x0 = e.touches[0].clientX; }, { passive: true });
+  im.addEventListener('touchend', e => { if (x0 === null) return; const dx = e.changedTouches[0].clientX - x0; x0 = null; if (Math.abs(dx) > 40) go(dx < 0 ? 1 : -1); });
+  document.addEventListener('keydown', key); show(); document.body.appendChild(lb);
+}
 const vistCache = {};
 async function loadVistPhotos(ids, box) {
   for (const id of ids || []) {
     try { if (!vistCache[id]) vistCache[id] = 'data:image/jpeg;base64,' + (await S.db.doc('files/' + id + '/chunks/0').get()).data().d; } catch (e) { continue; }
     const im = document.createElement('img'); im.src = vistCache[id]; im.alt = 'Foto da vistoria';
-    im.onclick = () => { const lb = document.createElement('div'); lb.className = 'lightbox'; lb.innerHTML = '<img src="' + vistCache[id] + '">'; lb.onclick = () => lb.remove(); document.body.appendChild(lb); };
+    im.onclick = () => openGallery(box, im);
     box.appendChild(im);
   }
 }
@@ -1037,7 +1061,7 @@ async function loadPhotos(t, box) {
     const k = t.id + '/' + i;
     if (!photoCache[k]) { try { photoCache[k] = (await S.db.doc(`tickets/${t.id}/photos/${i}`).get()).data().d; } catch { continue; } }
     const im = document.createElement('img'); im.src = photoCache[k]; im.alt = 'Foto ' + (i + 1);
-    im.onclick = () => { const lb = document.createElement('div'); lb.className = 'lightbox'; lb.innerHTML = `<img src="${photoCache[k]}">`; lb.onclick = () => lb.remove(); document.body.appendChild(lb); };
+    im.onclick = () => openGallery(box, im);
     box.appendChild(im);
   }
 }
