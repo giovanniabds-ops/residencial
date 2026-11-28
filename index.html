@@ -668,6 +668,28 @@ function unitAvisoTab(u) {
   bindAvisoForm('avForm', u.id, firstName(u.tenantName));
   const k = $('#kickDev'); if (k) k.onclick = async () => { try { await S.db.doc('portal/' + emailKey(u.email)).update({ session: { id: 'admin-' + Date.now(), at: new Date().toISOString(), device: 'desconectado pela administração' } }); toast('Aparelho desconectado.'); setTimeout(() => renderUnitModal(false), 400); } catch { toast('Não foi possível desconectar.'); } };
 }
+function garantiaCard(u) {
+  const g = u.garantia || '', fi = u.fiador || {};
+  const inp = (n, l, v, ph = '', full = false) => `<div${full ? ' style="grid-column:1/-1"' : ''}><label class="f">${l}</label><input class="i" name="${n}" value="${esc(v || '')}" placeholder="${ph}"></div>`;
+  return `<div class="card" style="background:#fbfaf7">
+      <h3 style="margin-bottom:2px">Garantia do contrato <span class="tiny muted">(só administração)</span></h3>
+      <div class="tiny muted" style="margin-bottom:10px">Uma garantia por contrato: caução <b>ou</b> fiador. Com fiador, o contrato digital só é dado como assinado quando tiver as assinaturas gov.br do inquilino, do fiador e do cônjuge (se houver).</div>
+      <div class="grid g3">
+        <div><label class="f">Modalidade</label><select class="i" name="garantia" id="garSel"><option value="" ${!g ? 'selected' : ''}>Não informada</option><option value="caucao" ${g === 'caucao' ? 'selected' : ''}>Caução</option><option value="fiador" ${g === 'fiador' ? 'selected' : ''}>Fiador</option></select></div>
+        <div class="garC"><label class="f">Valor da caução (R$)</label><input class="i" name="caucaoValor" type="number" step="0.01" min="0" value="${esc(u.caucaoValor ?? '')}"></div>
+      </div>
+      <div class="grid g3 garF" style="margin-top:8px">
+        ${inp('fNome', 'Nome completo do fiador', fi.nome, '', true)}${inp('fCpf', 'CPF', fi.cpf, '000.000.000-00')}${inp('fRg', 'RG / órgão', fi.rg)}${inp('fParent', 'Parentesco', fi.parentesco, 'Pai, mãe…')}
+        ${inp('fEc', 'Estado civil', fi.estadoCivil)}${inp('fProf', 'Profissão', fi.profissao)}${inp('fTel', 'Telefone / WhatsApp', fi.tel)}
+        ${inp('fEmail', 'E-mail', fi.email)}${inp('fEnd', 'Endereço completo', fi.endereco, 'Rua, nº, bairro, cidade/UF, CEP', true)}
+        ${inp('cNome', 'Cônjuge do fiador — nome (se casado)', fi.conjugeNome, '', true)}${inp('cCpf', 'CPF do cônjuge', fi.conjugeCpf)}${inp('cRg', 'RG do cônjuge', fi.conjugeRg)}
+      </div></div>`;
+}
+function bindGarantia() {
+  const sel = $('#garSel'); if (!sel) return;
+  const t = () => { document.querySelectorAll('.garF').forEach(e => e.style.display = sel.value === 'fiador' ? '' : 'none'); document.querySelectorAll('.garC').forEach(e => e.style.display = sel.value === 'caucao' ? '' : 'none'); };
+  sel.onchange = t; t();
+}
 function unitDataTab(u) {
   const occ = u.status === 'occupied';
   $('#uBody').innerHTML = `
@@ -710,6 +732,7 @@ function unitDataTab(u) {
       <div><label class="f">E-mail de acesso ao portal</label><input class="i" name="email" type="email" value="${esc(u.email || '')}" placeholder="o mesmo que ele usa para entrar"></div>
     </div>
     <div><label class="f">Observações internas (o inquilino não vê)</label><textarea class="i" name="notes" rows="2">${esc(u.notes || '')}</textarea></div>
+    ${garantiaCard(u)}
     <hr class="s">
     <div>
       <h3>Contrato assinado (PDF)</h3>
@@ -723,6 +746,7 @@ function unitDataTab(u) {
       <button class="btn pri" type="submit">Salvar</button>
     </div>
   </form>`;
+  bindGarantia();
   $('#unitForm').onsubmit = async (e) => {
     e.preventDefault(); const f = new FormData(e.target);
     const patch = {
@@ -733,8 +757,16 @@ function unitDataTab(u) {
       notes: String(f.get('notes') || ''),
       contractUrl: String(f.get('contractUrl') || '').trim(),
       wifiName: String(f.get('wifiName') || '').trim(), wifiPass: String(f.get('wifiPass') || '').trim(), energyUC: String(f.get('energyUC') || '').trim(),
-      routerIp: String(f.get('routerIp') || '').trim(), routerPass: String(f.get('routerPass') || '').trim()
+      routerIp: String(f.get('routerIp') || '').trim(), routerPass: String(f.get('routerPass') || '').trim(),
+      garantia: f.get('garantia') || '', caucaoValor: f.get('caucaoValor') ? r2(f.get('caucaoValor')) : null
     };
+    const gv = k => String(f.get(k) || '').trim();
+    if (patch.garantia === 'fiador') {
+      patch.fiador = { nome: gv('fNome'), cpf: gv('fCpf'), rg: gv('fRg'), parentesco: gv('fParent'), estadoCivil: gv('fEc'), profissao: gv('fProf'), tel: gv('fTel'), email: gv('fEmail'), endereco: gv('fEnd'), conjugeNome: gv('cNome'), conjugeCpf: gv('cCpf'), conjugeRg: gv('cRg') };
+      if (!patch.fiador.nome) { toast('Preencha o nome do fiador (ou mude a garantia).'); return; }
+      if (onlyDigits(patch.fiador.cpf).length !== 11) { toast('CPF do fiador precisa ter 11 números.'); return; }
+      if (onlyDigits(patch.fiador.cpf) === onlyDigits(patch.cpf)) { toast('O fiador não pode ser o próprio inquilino.'); return; }
+    }
     const pBase = Number(patch.rent || 0) + (patch.hasGarage ? Number(patch.garageFee || 0) : 0);
     if (patch.status === 'occupied' && !patch.tenantName) { toast('Para kitnet ocupada, preencha o nome do morador.'); return; }
     if (patch.status === 'occupied' && pBase > 0 && !patch.contractStart) { toast('Preencha a data de início do contrato.'); return; }
@@ -853,7 +885,7 @@ async function fetchFileBytes(id) {
    3) o certificado da assinatura traz o nome do inquilino */
 const latin = b => { let s = ''; for (let i = 0; i < b.length; i += 65536) s += String.fromCharCode.apply(null, b.subarray(i, i + 65536)); return s; };
 const plain = t => String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().trim();
-function checkSigned(signed, draft, tenantName) {
+function checkSigned(signed, draft, tenantName, extra = []) {
   let n = draft.length; while (n > 0 && (draft[n - 1] === 10 || draft[n - 1] === 13 || draft[n - 1] === 32)) n--;
   let prefix = signed.length > n; for (let i = 0; prefix && i < n; i++) if (signed[i] !== draft[i]) prefix = false;
   const S1 = latin(signed), D1 = latin(draft);
@@ -865,9 +897,17 @@ function checkSigned(signed, draft, tenantName) {
     const bytes = new Uint8Array(hex.length / 2); for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(hex.substr(i * 2, 2), 16);
     certTxt += plain(new TextDecoder('utf-8', { fatal: false }).decode(bytes)) + ' ' + plain(latin(bytes));
   });
-  const parts = plain(tenantName).split(/\s+/).filter(w => w.length > 2);
-  const name = parts.length >= 2 && certTxt.includes(parts[0]) && certTxt.includes(parts[parts.length - 1]);
-  return { prefix, sig, name, ok: prefix && sig && name };
+  const has = nm => { const parts = plain(nm).split(/\s+/).filter(w => w.length > 2); return parts.length >= 2 && certTxt.includes(parts[0]) && certTxt.includes(parts[parts.length - 1]); };
+  const name = has(tenantName);
+  const others = (extra || []).map(x => ({ role: x.role, nome: x.nome, ok: has(x.nome) }));
+  return { prefix, sig, name, others, ok: prefix && sig && name && others.every(o => o.ok) };
+}
+/* Fiador e cônjuge também assinam quando a garantia é fiança */
+function extraSigners(u) {
+  if (u.garantia !== 'fiador' || !u.fiador || !String(u.fiador.nome || '').trim()) return [];
+  const l = [{ role: 'fiador', nome: String(u.fiador.nome).trim() }];
+  if (String(u.fiador.conjugeNome || '').trim()) l.push({ role: 'cônjuge do fiador', nome: String(u.fiador.conjugeNome).trim() });
+  return l;
 }
 const GOVBR_SIGN = 'https://www.gov.br/governodigital/pt-br/identidade/assinatura-eletronica';
 
@@ -897,11 +937,12 @@ function unitDigitalTab(u) {
             <div><label class="f">Aluguel (R$)</label><input class="i" name="rent" type="number" step="0.01" min="0" value="${esc(u.rent ?? 1200)}"></div>
           </div>
           <div><label class="f">PDF do contrato para assinar</label><input type="file" accept="application/pdf" name="pdf" class="i" required></div>
+          ${extraSigners(u).length ? `<div class="notice n-info small">Garantia por fiador: além do inquilino, precisam assinar pelo gov.br ${extraSigners(u).map(x => '<b>' + esc(x.nome) + '</b> (' + esc(x.role) + ')').join(' e ')}. O portal explica isso ao inquilino e só dá o contrato como assinado com todas as assinaturas.</div>` : (u.garantia === 'fiador' ? '<div class="notice n-warn small">A garantia é fiador, mas os dados do fiador não estão preenchidos na aba “Dados e contrato”.</div>' : '')}
           <div class="row" style="justify-content:flex-end"><button class="btn pri">Enviar para o inquilino assinar</button></div>
         </form>` : r.status === 'sent' ? `
         <div class="notice n-warn small">Aguardando ${esc(firstName(u.tenantName))} assinar e enviar. Enviado em ${br(String(r.sentAt || '').slice(0, 10))}. Novo período: ${br(r.newStart)} a ${br(r.newEnd)}.</div>
         <div class="row"><button class="btn sm" id="dlDraft">Baixar contrato enviado</button>${u.phone ? `<a class="btn wa sm" target="_blank" rel="noopener" href="${esc(waLink(u.phone, wa))}">Avisar no WhatsApp</a>` : ''}<button class="btn sm danger" id="rnCancel">Cancelar envio</button></div>` : `
-        ${r.check ? `<div class="small">Conferência automática: ${r.check.prefix ? '✅' : '❌'} mesmo contrato enviado • ${r.check.sig ? '✅' : '❌'} assinatura digital • ${r.check.name ? '✅' : '❌'} nome do inquilino no certificado</div>` : ''}
+        ${r.check ? `<div class="small">Conferência automática: ${r.check.prefix ? '✅' : '❌'} mesmo contrato enviado • ${r.check.sig ? '✅' : '❌'} assinatura digital • ${r.check.name ? '✅' : '❌'} nome do inquilino no certificado${(r.check.others || []).map(o => ` • ${o.ok ? '✅' : '❌'} assinatura do ${esc(o.role)} (${esc(o.nome)})`).join('')}</div>` : ''}
         <div class="notice n-ok small">✅ ${esc(firstName(u.tenantName))} enviou o contrato assinado em ${br(String(r.signedAt || '').slice(0, 10))}. Confira as assinaturas antes de aprovar (dá para validar em validar.iti.gov.br).</div>
         <div class="row"><button class="btn sm" id="dlSigned">Baixar contrato assinado</button><button class="btn pri sm" id="rnApprove">Aprovar: vira o contrato atual (${br(r.newStart)} a ${br(r.newEnd)})</button><button class="btn sm danger" id="rnReject">Pedir novo envio</button></div>`}
     </div></div>`;
@@ -914,7 +955,7 @@ function unitDigitalTab(u) {
   if (fm) fm.onsubmit = async (e) => { e.preventDefault(); const f = new FormData(fm); const b = fm.querySelector('button');
     if (f.get('e') <= f.get('s')) return toast('O término precisa ser depois do início.');
     try { busy(b, 'Enviando…'); const up = await uploadPdf(f.get('pdf'), { unitId: u.id, email: emailKey(u.email), kind: 'draft' });
-      await saveUnit(u, { renewal: { status: 'sent', draftId: up.id, draftName: up.name, kind: f.get('k') || 'renov', newStart: f.get('s'), newEnd: f.get('e'), newRent: r2(f.get('rent')), sentAt: new Date().toISOString() } });
+      await saveUnit(u, { renewal: { status: 'sent', draftId: up.id, draftName: up.name, kind: f.get('k') || 'renov', newStart: f.get('s'), newEnd: f.get('e'), newRent: r2(f.get('rent')), sentAt: new Date().toISOString(), signers: extraSigners(u) } });
       fm.remove(); renderUnitModal(false); mailToast(await notify('contrato', { unitId: u.id }), 'Enviado! O inquilino recebeu um e-mail de aviso ✉️', 'Enviado! (o e-mail não saiu — avise pelo WhatsApp)'); } catch (err) { toast(err.message || 'Erro ao enviar.'); b.disabled = false; b.textContent = 'Enviar para o inquilino assinar'; } };
   const d1 = $('#dlDraft'); if (d1) d1.onclick = () => downloadFile(r.draftId, r.draftName);
   const d2 = $('#dlSigned'); if (d2) d2.onclick = () => downloadFile(r.signedId, r.signedName);
@@ -1018,7 +1059,7 @@ function renewalTenantCard(u) {
     <div class="small muted">Período: <b>${br(r.newStart)}</b> a <b>${br(r.newEnd)}</b>${r.newRent ? ` • aluguel ${brl(r.newRent)}` : ''}. Tudo pelo celular, sem precisar ir até a administração.</div>
     <div class="steps">
       <div class="done"><div><b>Baixe o contrato</b><span class="small muted">Leia com calma antes de assinar.</span><div style="margin-top:6px"><button class="btn sm" id="tDraft">Baixar contrato (PDF)</button></div></div></div>
-      <div class="${sent ? '' : 'done'}"><div><b>Assine pelo gov.br</b><span class="small muted">Entre no assinador com sua conta gov.br (nível prata ou ouro), envie o PDF, assine e baixe o arquivo assinado.</span><div style="margin-top:6px"><a class="btn sm" target="_blank" rel="noopener" href="${GOVBR_SIGN}">Abrir assinador gov.br</a></div></div></div>
+      <div class="${sent ? '' : 'done'}"><div><b>Assine pelo gov.br</b><span class="small muted">Entre no assinador com sua conta gov.br (nível prata ou ouro), envie o PDF, assine e baixe o arquivo assinado.${(r.signers || []).length ? ` <b>Este contrato também precisa da assinatura de ${r.signers.map(x => esc(x.nome) + ' (' + esc(x.role) + ')').join(' e de ')}.</b> Depois de assinar, mande o PDF assinado para ${r.signers.length > 1 ? 'eles assinarem' : 'ele(a) assinar'} pelo gov.br no próprio celular, um depois do outro, sem alterar o arquivo. Envie aqui só a versão final, com todas as assinaturas.` : ''}</span><div style="margin-top:6px"><a class="btn sm" target="_blank" rel="noopener" href="${GOVBR_SIGN}">Abrir assinador gov.br</a></div></div></div>
       <div class="${sent ? '' : 'done'}"><div><b>Envie o PDF assinado aqui</b>${sent ? `<div class="row" style="margin-top:6px"><input type="file" accept="application/pdf" id="tSigned" class="i" style="flex:1"><button class="btn pri" id="tSend">Enviar assinado</button></div>` : (r.autoOk ? `<span class="small muted">✅ Assinatura conferida automaticamente em ${br(String(r.signedAt || '').slice(0, 10))}. Seu contrato foi renovado: ${br(r.newStart)} a ${br(r.newEnd)}.</span><div style="margin-top:6px"><button class="btn sm" id="tSignedDl">Baixar contrato assinado</button></div>` : `<span class="small muted">Recebido em ${br(String(r.signedAt || '').slice(0, 10))}. A administração vai conferir e seu contrato será atualizado aqui.</span>`)}</div></div>
     </div></div>`;
 }
@@ -1031,12 +1072,13 @@ function bindRenewalTenant(u) {
     try { b.disabled = true; b.textContent = 'Conferindo assinatura…';
       if (!f) throw new Error('Escolha o PDF assinado.');
       let chk = { ok: false };
-      try { chk = checkSigned(new Uint8Array(await f.arrayBuffer()), await fetchFileBytes(r.draftId), u.tenantName); } catch (e) {}
+      try { chk = checkSigned(new Uint8Array(await f.arrayBuffer()), await fetchFileBytes(r.draftId), u.tenantName, r.signers || []); } catch (e) {}
       if (!chk.ok && chk.prefix === false && chk.sig === false) throw new Error('Este arquivo não parece ser o contrato assinado pelo gov.br. Envie o PDF que o assinador gerou.');
       b.textContent = 'Enviando…';
       const up = await uploadPdf(f, { unitId: u.unitId, email: S.me, kind: 'signed' });
-      await S.db.doc('portal/' + S.me).update({ renewal: { ...r, status: 'signed', signedId: up.id, signedName: up.name, signedAt: new Date().toISOString(), check: { prefix: !!chk.prefix, sig: !!chk.sig, name: !!chk.name }, autoOk: !!chk.ok } });
-      toast(chk.ok ? 'Assinatura conferida! Contrato ativo 🎉' : 'Contrato enviado! A administração vai conferir.'); notify('contrato-assinado'); } catch (e) { toast(e.message && !e.code ? e.message : 'Não foi possível enviar. Tente de novo.'); b.disabled = false; b.textContent = 'Enviar assinado'; } };
+      await S.db.doc('portal/' + S.me).update({ renewal: { ...r, status: 'signed', signedId: up.id, signedName: up.name, signedAt: new Date().toISOString(), check: { prefix: !!chk.prefix, sig: !!chk.sig, name: !!chk.name, others: chk.others || [] }, autoOk: !!chk.ok } });
+      const falta = (chk.others || []).filter(o => !o.ok).map(o => o.role);
+      toast(chk.ok ? 'Assinatura conferida! Contrato ativo 🎉' : falta.length && chk.sig ? 'Recebido, mas falta a assinatura do ' + falta.join(' e do ') + '. A administração vai conferir.' : 'Contrato enviado! A administração vai conferir.'); notify('contrato-assinado'); } catch (e) { toast(e.message && !e.code ? e.message : 'Não foi possível enviar. Tente de novo.'); b.disabled = false; b.textContent = 'Enviar assinado'; } };
 }
 
 /* ---------- Manutenção ---------- */
