@@ -91,6 +91,15 @@ input.i:focus,select.i:focus,textarea.i:focus{outline:none;border-color:var(--gr
 .mtabs{display:flex;gap:4px;border-bottom:1px solid var(--line);padding:0 12px;background:#fbf7f0}
 .mtabs button{border:0;background:none;padding:12px 12px;font-weight:600;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent}
 .mtabs button.on{color:var(--green);border-bottom-color:var(--terra)}
+.mtabs{overflow-x:auto;scrollbar-width:none}.mtabs::-webkit-scrollbar{display:none}.mtabs button{white-space:nowrap;flex:0 0 auto}
+.mtabs .ti,.mtabs .ts{display:none}
+.modal{overflow:hidden;min-width:0}.modal-bg{overflow-x:hidden}
+@media(max-width:640px){
+  .mtabs{display:grid;grid-template-columns:repeat(5,1fr);gap:0;padding:0 4px;overflow:visible}
+  .mtabs button{padding:9px 2px 8px;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:11px;line-height:1.1;min-width:0;white-space:normal}
+  .mtabs .ti{display:block;font-size:18px;line-height:1}.mtabs .ts{display:block}.mtabs .tl{display:none}
+  .modal-bg{padding:10px 6px}.modal .mb{padding:16px}
+}
 .toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:var(--green);color:#fff;padding:11px 18px;border-radius:14px;font-weight:600;z-index:60;max-width:92vw;box-shadow:0 10px 30px rgba(0,0,0,.25)}
 .notice{border-radius:14px;padding:12px 14px;font-size:14px}
 .n-info{background:var(--blue-2);color:#163a69}
@@ -625,9 +634,9 @@ function openUnit(id, tab = 'dados') { S.openUnit = id; S.unitTab = tab; renderU
 function renderUnitModal(isRefresh) {
   const u = S.units[S.openUnit]; if (!u) return;
   if (isRefresh && (S.unitTab === 'dados' && $('#unitForm') || S.unitTab === 'digital' && $('#rnForm'))) return; // não apaga o que está sendo digitado
-  const tabs = [['dados', 'Dados e contrato'], ['digital', 'Contrato digital'], ['pagamentos', 'Pagamentos e recibos'], ['vistoria', 'Vistoria'], ['avisos', 'Avisos e acesso']];
+  const tabs = [['dados', 'Dados e contrato', 'Dados', '📋'], ['digital', 'Contrato digital', 'Contrato', '📝'], ['pagamentos', 'Pagamentos e recibos', 'Pagamentos', '💰'], ['vistoria', 'Vistoria', 'Vistoria', '📷'], ['avisos', 'Avisos e acesso', 'Avisos', '🔔']];
   openModal(`Kitnet ${esc(u.number)} ${u.status === 'occupied' ? '— ' + esc(u.tenantName || '') : '(vaga)'}`,
-    `<div class="mtabs" style="margin:-16px -16px 16px">${tabs.map(([k, l]) => `<button data-t="${k}" class="${k === S.unitTab ? 'on' : ''}">${l}</button>`).join('')}</div><div id="uBody"></div>`, true);
+    `<div class="mtabs" style="margin:-16px -16px 16px">${tabs.map(([k, l, sh, ic]) => `<button data-t="${k}" class="${k === S.unitTab ? 'on' : ''}" title="${l}"><span class="ti">${ic}</span><span class="tl">${l}</span><span class="ts">${sh}</span></button>`).join('')}</div><div id="uBody"></div>`, true);
   $('#mBody').querySelectorAll('[data-t]').forEach(b => b.onclick = () => { S.unitTab = b.dataset.t; renderUnitModal(false); });
   if (S.unitTab === 'avisos') unitAvisoTab(u); else if (S.unitTab === 'vistoria') unitVistoriaTab(u); else if (S.unitTab === 'pagamentos') unitPayTab(u); else if (S.unitTab === 'digital') unitDigitalTab(u); else unitDataTab(u);
 }
