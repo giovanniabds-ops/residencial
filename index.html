@@ -254,6 +254,7 @@ function chargesFor(u, cfg) {
     const due = dueDateFor(u, mk);
     const paid = (u.payments || []).find(p => p.month === mk && p.status === 'paid');
     if (paid) out.push({ month: mk, due, status: 'paid', payment: paid });
+    else if (u.prepaidUntil && ymd(due) <= u.prepaidUntil) out.push({ month: mk, due, status: 'paid', prepaid: true, payment: { amount: 0, method: 'Pago antecipadamente', prepaid: true } });
     else {
       const a = amountFor(u, due, today, cfg);
       const dleft = daysBetween(today, due);
@@ -552,7 +553,7 @@ function renderDashboard() {
   occ.forEach(u => {
     const st = unitState(u, cfg);
     const c = st.charges.find(x => x.month === cur);
-    if (c) { expected += baseValue(u); if (c.status === 'paid') received += Number(c.payment.amount || 0); }
+    if (c && !c.prepaid) { expected += baseValue(u); if (c.status === 'paid') received += Number(c.payment.amount || 0); }
     st.open.forEach(o => {
       if (o.status === 'overdue') { overdueSum += o.amount.total; overdueN++; actions.push({ u, o, kind: 'overdue', sort: o.daysLeft }); }
       else if (o.status === 'soon') actions.push({ u, o, kind: 'soon', sort: 100 + o.daysLeft });
@@ -710,6 +711,7 @@ function unitDataTab(u) {
         <div><label class="f">Data de início do contrato</label><input class="i" name="contractStart" type="date" value="${esc(u.contractStart || '')}"></div>
         <div><label class="f">Data de término do contrato</label><input class="i" name="contractEnd" type="date" value="${esc(u.contractEnd || '')}"></div>
         <div><label class="f">Dia do pagamento do aluguel (todo mês)</label><select class="i" name="dueDay">${Array.from({ length: 31 }, (_, i) => i + 1).map(d => `<option value="${d}" ${Number(u.dueDay ?? 10) === d ? 'selected' : ''}>Dia ${pad(d)}</option>`).join('')}</select></div>
+        <div><label class="f">Aluguel pago antecipadamente até</label><input class="i" name="prepaidUntil" type="date" value="${esc(u.prepaidUntil || '')}"><div class="tiny muted">Ex.: pagamento semestral. Até essa data a plataforma não cobra e mostra “pago antecipadamente”.</div></div>
         <div style="grid-column:1/-1"><label class="f" style="display:flex;gap:8px;align-items:center;cursor:pointer"><input type="checkbox" name="cobrancaOk" ${u.cobrancaOk ? 'checked' : ''}> Dados de cobrança conferidos — liberar cobrança automática (Pix)</label><div class="small muted">Enquanto desmarcado, o sistema não gera cobrança para esta kitnet.</div></div>
       </div>
       <div class="row between" style="margin-top:6px"><div class="tiny muted">Em meses mais curtos (ex.: dia 31 em fevereiro), o vencimento passa para o último dia do mês.</div>
@@ -759,7 +761,7 @@ function unitDataTab(u) {
   $('#unitForm').onsubmit = async (e) => {
     e.preventDefault(); const f = new FormData(e.target);
     const patch = {
-      status: f.get('status'), rent: r2(f.get('rent')), dueDay: Math.min(31, Math.max(1, Number(f.get('dueDay')) || 10)), cobrancaOk: f.get('cobrancaOk') === 'on',
+      status: f.get('status'), rent: r2(f.get('rent')), dueDay: Math.min(31, Math.max(1, Number(f.get('dueDay')) || 10)), cobrancaOk: f.get('cobrancaOk') === 'on', prepaidUntil: String(f.get('prepaidUntil') || ''),
       hasGarage: f.get('hasGarage') === 'yes', garageFee: r2(f.get('garageFee')),
       tenantName: String(f.get('tenantName') || '').trim(), cpf: String(f.get('cpf') || '').trim(), phone: String(f.get('phone') || '').trim(),
       email: emailKey(f.get('email')), contractStart: f.get('contractStart') || '', contractEnd: f.get('contractEnd') || '',
@@ -807,7 +809,7 @@ function unitDataTab(u) {
 function unitPayTab(u) {
   const cfg = S.cfg; const st = unitState(u, cfg);
   const paid = (u.payments || []).filter(p => p.status === 'paid').sort((a, b) => b.month.localeCompare(a.month));
-  $('#uBody').innerHTML = u.status !== 'occupied' ? `<div class="notice n-info">Kitnet vaga. Cadastre um inquilino em "Dados e contrato".</div>` : `
+  $('#uBody').innerHTML = u.status !== 'occupied' ? `<div class="notice n-info">Kitnet vaga. Cadastre um inquilino em "Dados e contrato".</div>` : `${u.prepaidUntil ? `<div class="notice ${u.prepaidUntil >= ymd(todayD()) ? 'n-ok' : 'n-info'} small" style="margin-bottom:12px">Aluguel pago antecipadamente até <b>${br(u.prepaidUntil)}</b>. Até essa data não há cobrança.</div>` : ''}
     <h3>Em aberto</h3>
     ${st.open.length ? `<div class="list">${st.open.map(o => `<div class="it">
       <div>${statusPill(o.status === 'overdue' ? 'overdue' : o.status === 'soon' ? 'soon' : 'pending')} <strong>${monthLabel(o.month)}</strong>
@@ -1215,7 +1217,7 @@ async function saveUnit(u, patch) {
     if (newKey) {
       await S.db.doc('portal/' + newKey).set({
         unitId: u.id, number: next.number, tenantName: next.tenantName, cpf: next.cpf, status: 'occupied',
-        rent: next.rent, hasGarage: !!next.hasGarage, garageFee: next.garageFee, dueDay: next.dueDay,
+        rent: next.rent, hasGarage: !!next.hasGarage, garageFee: next.garageFee, dueDay: next.dueDay, prepaidUntil: next.prepaidUntil || '',
         contractStart: next.contractStart, contractEnd: next.contractEnd, contractUrl: next.contractUrl || '', wifiName: next.wifiName || '', wifiPass: next.wifiPass || '', energyUC: next.energyUC || '', contractFileId: next.contractFileId || '', contractFileName: next.contractFileName || '', renewal: next.renewal || null, vistoria: next.vistoria || null, vistoriaAck: (() => { const a = (S.portals && S.portals[newKey] || {}).vistoriaAck; return a && next.vistoria && a.sentAt === next.vistoria.sentAt ? a : null; })(), payments: next.payments || [], asaas: next.asaas || {}, session: (S.portals && S.portals[newKey] || {}).session || null, updatedAt: new Date().toISOString()
       });
     }
@@ -1325,7 +1327,7 @@ function renderTenant() {
               ${az ? `<div class="tiny muted" style="margin-top:4px">✅ Pagou por este código? A baixa é automática — o recibo aparece aqui em instantes, não precisa mandar comprovante.</div>${az.invoiceUrl ? `<a class="btn sm" style="margin-top:6px" target="_blank" rel="noopener" href="${esc(az.invoiceUrl)}">Abrir fatura (QR Code)</a>` : ''}` : `<div class="tiny muted" style="margin-top:4px">Chave ${esc(cfg.pixType)}: ${esc(cfg.pixKey)} • Titular: ${esc(cfg.pixHolder)}</div>`}</div>` : ''}
           ${cfg.whatsAdmin && !az ? `<a class="btn wa" target="_blank" rel="noopener" href="${esc(waLink(cfg.whatsAdmin, avisar))}">Já paguei — enviar comprovante</a>` : ''}
           ${st.open.length > 1 ? `<div class="notice n-warn small">Você tem ${st.open.length} mensalidades em aberto: ${st.open.map(o => monthLabel(o.month)).join(', ')}.</div>` : ''}
-        ` : st.key === 'exempt' ? `<div class="notice n-ok">Você está isento de aluguel. Não há nada a pagar. ✅</div>` : `<div class="notice n-ok">Tudo em dia! Obrigado. ✅</div>`}
+        ` : st.key === 'exempt' ? `<div class="notice n-ok">Você está isento de aluguel. Não há nada a pagar. ✅</div>` : `<div class="notice n-ok">Tudo em dia! Obrigado. ✅${u.prepaidUntil && u.prepaidUntil >= ymd(todayD()) ? `<br><span class="small">Aluguel pago antecipadamente até ${br(u.prepaidUntil)}.</span>` : ''}</div>`}
       </div>
       <div class="card stack">
         <h2>Meu contrato</h2>
