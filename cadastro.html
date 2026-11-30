@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cadastro do Inquilino — Residencial Boa Esperança</title>
+<meta name="description" content="Formulário de cadastro dos inquilinos do Residencial Boa Esperança — Cuiabá/MT.">
+<meta property="og:title" content="Cadastro do Inquilino — Residencial Boa Esperança">
+<meta property="og:description" content="Preencha seus dados para o contrato da sua kitnet.">
+<meta property="og:image" content="https://giovanniabds-ops.github.io/residencial/img/emblema-horizontal.png">
+<meta name="theme-color" content="#123528">
+<link rel="icon" type="image/png" href="img/favicon.png">
+<style>
+  body{margin:0;min-height:100vh;display:grid;place-items:center;background:#123528;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;color:#f6f1e3;text-align:center;padding:24px;box-sizing:border-box}
+  img{width:min(320px,80vw);height:auto;margin-bottom:18px}
+  a{display:inline-block;margin-top:14px;background:#c9a227;color:#123528;font-weight:700;text-decoration:none;padding:12px 22px;border-radius:10px}
+  p{margin:6px 0;opacity:.9}
+</style>
+</head>
+<body>
+<div>
+  <img src="img/emblema-horizontal.png" alt="Residencial Boa Esperança">
+  <p>Abrindo o formulário de cadastro…</p>
+  <a id="ir" href="https://script.google.com/macros/s/AKfycbz2NwZ0OevDQNIp1ZUg33f1xd3KR6ySZoau9ZXeLtstPhHP1WfLs-PN25AElqzOouUv/exec">Abrir o cadastro</a>
+</div>
+<script>
+  (function () {
+    var destino = 'https://script.google.com/macros/s/AKfycbz2NwZ0OevDQNIp1ZUg33f1xd3KR6ySZoau9ZXeLtstPhHP1WfLs-PN25AElqzOouUv/exec';
+    var url = destino + (location.search || '');
+    document.getElementById('ir').href = url;
+    location.replace(url);
+  })();
+</script>
+</body>
+</html>
