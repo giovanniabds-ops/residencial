@@ -534,7 +534,61 @@ function render() {
 const unitList = () => Object.values(S.units).sort((a, b) => String(a.number).localeCompare(String(b.number)));
 
 /* ---------- Painel (admin) ---------- */
+/* ---------- Cadastros aguardando aprovação ---------- */
+const ADMIN_CAD_URL = 'https://servidor-156199361919.southamerica-east1.run.app/admin-cadastros';
+async function adminCad(acao, extra = {}) {
+  const tk = await S.auth.currentUser.getIdToken();
+  const r = await fetch(ADMIN_CAD_URL, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + tk }, body: JSON.stringify({ acao, ...extra }) });
+  return r.json().catch(() => ({ ok: false, erro: 'resposta inválida' }));
+}
+async function loadPendCad() {
+  if (!S.isAdmin || !$('#pendCad')) return;
+  if (S.pendCad) drawPendCad();
+  try { const j = await adminCad('listar'); if (j.ok) { S.pendCad = j.lista || []; drawPendCad(); } } catch (e) {}
+}
+function drawPendCad() {
+  const box = $('#pendCad'); if (!box) return; const l = S.pendCad || [];
+  if (!l.length) { box.innerHTML = ''; return; }
+  const hora = t => t ? `${br(String(t).slice(0, 10))} às ${new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : '';
+  box.innerHTML = `<div class="card stack" style="border:2px solid var(--terra)">
+    <h2 style="margin:0">Cadastros aguardando aprovação (${l.length})</h2>
+    <p class="small muted" style="margin:0">Nada entra na ficha e o acesso ao portal não é liberado até um administrador aprovar. Confira os dados e os documentos.</p>
+    ${l.map(c => `<div class="card" style="background:#fbfaf7" data-cad="${esc(c.id)}">
+      <div><b>Kitnet ${esc(c.kitnet)} — ${esc(c.nome)}</b><div class="tiny muted">enviado em ${hora(c.recebidoEm)}</div></div>
+      <div class="small" style="margin-top:6px;line-height:1.65">CPF ${esc(c.cpf)} • ${esc(c.email)} • WhatsApp ${esc(c.whatsapp)}<br>
+        ${esc(c.profissao || '—')}${c.vinculo ? ' — ' + esc(c.vinculo) : ''}<br>
+        ${esc(c.endereco || '—')}${c.cidade ? ' — ' + esc(c.cidade) : ''}<br>
+        Garantia: ${esc(c.garantia || '—')}${c.fiador ? ' — fiador ' + esc(c.fiador) : ''}${c.entrada ? ' • entrada prevista ' + br(c.entrada) : ''}${c.garagem === 'Sim' ? ' • quer garagem' : ''}</div>
+      ${c.ocupanteAtual ? `<div class="tiny muted" style="margin-top:4px">Ocupante atual na ficha: ${esc(c.ocupanteAtual)}</div>` : ''}
+      ${(c.aplicado || []).length ? `<div class="tiny" style="margin-top:6px">Ao aprovar, a ficha recebe: ${esc(c.aplicado.join(', '))}.</div>` : '<div class="tiny muted" style="margin-top:6px">A ficha já tem esses dados; aprovar só confirma o cadastro.</div>'}
+      ${(c.mantido || []).length ? `<div class="notice n-warn tiny" style="margin-top:6px">Diferente do que já está na ficha (não será trocado sozinho): ${esc(c.mantido.join(', '))}.</div>` : ''}
+      <div class="cadRec" style="display:none;margin-top:8px"><label class="f">Motivo (vai por e-mail para a pessoa)</label><textarea class="i" rows="2" maxlength="600" placeholder="Ex.: o documento está ilegível, envie de novo"></textarea>
+        <div class="row" style="margin-top:6px;gap:8px"><button class="btn sm" data-x>Voltar</button><button class="btn sm danger" data-recok>Confirmar recusa</button></div></div>
+      <div class="row cadBtns" style="margin-top:10px;gap:8px;flex-wrap:wrap">${c.pasta ? `<a class="btn sm" target="_blank" rel="noopener" href="${esc(c.pasta)}">Ver documentos</a>` : ''}
+        <button class="btn sm danger" data-rec>Recusar</button><button class="btn sm pri" data-apr>Aprovar e liberar acesso</button></div></div>`).join('')}</div>`;
+  box.querySelectorAll('[data-cad]').forEach(card => {
+    const id = card.dataset.cad; const apr = card.querySelector('[data-apr]'); const rec = card.querySelector('[data-rec]'); const recBox = card.querySelector('.cadRec');
+    apr.onclick = async () => {
+      if (!apr.dataset.conf) { apr.dataset.conf = '1'; apr.textContent = 'Confirmar aprovação'; setTimeout(() => { if (apr.isConnected && apr.dataset.conf) { delete apr.dataset.conf; apr.textContent = 'Aprovar e liberar acesso'; } }, 6000); return; }
+      apr.disabled = true; apr.textContent = 'Aprovando…';
+      const j = await adminCad('aprovar', { id });
+      if (!j.ok) { toast('Não foi possível aprovar: ' + (j.erro || 'erro')); apr.disabled = false; delete apr.dataset.conf; apr.textContent = 'Aprovar e liberar acesso'; return; }
+      toast('Cadastro aprovado e acesso liberado' + (j.emailOk ? ' • a pessoa foi avisada por e-mail ✉️' : '') + ((j.mantido || []).length ? ' • confira na ficha: ' + j.mantido.join(', ') : ''));
+      S.pendCad = (S.pendCad || []).filter(x => x.id !== id); drawPendCad();
+    };
+    rec.onclick = () => { recBox.style.display = ''; card.querySelector('.cadBtns').style.display = 'none'; recBox.querySelector('textarea').focus(); };
+    recBox.querySelector('[data-x]').onclick = () => { recBox.style.display = 'none'; card.querySelector('.cadBtns').style.display = ''; };
+    recBox.querySelector('[data-recok]').onclick = async (ev) => {
+      const b = ev.currentTarget; b.disabled = true; b.textContent = 'Recusando…';
+      const j = await adminCad('recusar', { id, motivo: recBox.querySelector('textarea').value });
+      if (!j.ok) { toast('Não foi possível recusar: ' + (j.erro || 'erro')); b.disabled = false; b.textContent = 'Confirmar recusa'; return; }
+      toast('Cadastro recusado' + (j.emailOk ? ' • a pessoa foi avisada por e-mail' : ''));
+      S.pendCad = (S.pendCad || []).filter(x => x.id !== id); drawPendCad();
+    };
+  });
+}
 function renderDashboard() {
+  setTimeout(loadPendCad, 0);
   const cfg = S.cfg; const list = unitList(); const today = todayD(); const cur = monthKey(today);
   if (!list.length) {
     $('#app').innerHTML = `<div class="card stack"><h2 style="margin:0">Primeiro acesso</h2><p class="muted" style="margin:0">Crie as 15 kitnets (todas vagas, aluguel de R$ 1.200) e os ajustes iniciais (PIX da Sonia, WhatsApp e links do Google). Depois é só preencher cada uma.</p><div><button class="btn pri" id="seed">Criar as 15 kitnets</button></div></div>`;
@@ -571,6 +625,7 @@ function renderDashboard() {
 
   $('#app').innerHTML = `
   <div class="stack">
+    <div id="pendCad"></div>
     ${pendingCfg ? `<div class="notice n-warn">Complete os <a href="#ajustes">Ajustes</a> (PIX, WhatsApp da administração, multa e juros) antes de enviar cobranças.</div>` : ''}
     <div class="grid g4">
       <div class="card kpi"><div class="lbl">Ocupação</div><div class="val">${occ.length}/${list.length}</div><div class="sub">${list.length - occ.length} vaga(s)</div></div>
