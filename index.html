@@ -727,8 +727,7 @@ function renderUnits() {
     if (st.key === 'overdue') tot.atraso++;
     if (pagoMes) tot.pago++; else if (cc && cc.prepaid) tot.ant++; else if (cc) tot.aberto++;
     const pill = st.key === 'overdue' ? statusPill('overdue') : pagoMes ? `<span class="pill p-paid">Pago ✓ ${esc(mes.toLowerCase())}</span>` : cc && cc.prepaid ? `<span class="pill p-paid">Pago antecipado</span>` : statusPill(st.key);
-    const pagoBox = pagoMes ? `<div class="pgbox"><div>✅ <b>${esc(mes)} pago</b> em ${br(pagoMes.paidDate)} — ${brl(pagoMes.amount)}<div class="tiny muted">${esc(pagoMes.method || 'PIX')}${pagoMes.registeredBy ? (/autom/i.test(pagoMes.registeredBy) ? ' • baixa automática pelo Asaas' : ' • registrado por ' + esc(pagoMes.registeredBy)) : ''}</div></div>
-        ${pagoMes.receiptNo ? `<div class="row between" style="margin-top:6px"><span class="tiny">🧾 Recibo gerado <b>${esc(pagoMes.receiptNo)}</b></span><button class="btn sm" data-rcu="${esc(u.id)}">Ver recibo</button></div>` : `<div class="tiny" style="color:#b45309;margin-top:6px">⚠️ Pago, mas sem recibo gerado</div>`}</div>`
+    const pagoBox = pagoMes ? `<div class="pgbox"><div>✅ <b>${esc(mes)} pago</b> em ${br(pagoMes.paidDate)} — ${brl(pagoMes.amount)}<div class="tiny muted">${esc(pagoMes.method || 'PIX')}${pagoMes.registeredBy ? (/autom/i.test(pagoMes.registeredBy) ? ' • baixa automática pelo Asaas' : ' • registrado por ' + esc(pagoMes.registeredBy)) : ''}</div></div></div>`
       : cc && cc.prepaid ? `<div class="pgbox"><div>✅ <b>${esc(mes)}</b> já pago antecipadamente${u.prepaidUntil ? ' (até ' + br(u.prepaidUntil) + ')' : ''}</div></div>` : '';
     return `<div class="card unit" data-open="${esc(u.id)}">
       <div class="row between"><div class="num">${esc(u.number)}</div>${pill}</div>
@@ -748,11 +747,6 @@ function renderUnits() {
       <span class="pill p-pend">${tot.aberto} em aberto</span>
       ${tot.atraso ? `<span class="pill p-over">${tot.atraso} em atraso</span>` : ''}
     </div></div><div class="grid g3">${cards}</div>`;
-  $('#app').querySelectorAll('[data-rcu]').forEach(b => b.onclick = ev => {
-    ev.stopPropagation(); const u = unitList().find(x => x.id === b.dataset.rcu); if (!u) return;
-    const p = (u.payments || []).find(x => x.month === cur && x.status === 'paid'); if (!p) return;
-    S.openUnit = u.id; S.unitTab = 'pagamentos'; openReceiptFromAdmin(u, p);
-  });
   $('#app').querySelectorAll('[data-open]').forEach(el => el.onclick = () => openUnit(el.dataset.open));
 }
 
