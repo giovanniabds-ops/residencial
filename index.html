@@ -1382,7 +1382,7 @@ function renderSettings() {
     <div class="tiny muted">Como fazer: assinar com caneta preta ou azul em papel branco liso, fotografar de perto, de cima e com boa luz (sem sombra). O fundo é removido automaticamente.</div>
     <div class="row">
       <label class="btn">📷 Escolher foto da assinatura<input type="file" id="sigFile" accept="image/*" hidden></label>
-      <button class="btn pri" id="sigSave" hidden>Salvar assinatura</button>
+      <button class="btn pri" id="sigSave" style="display:none">Salvar assinatura</button>
       ${c.signatureImg ? `<button class="btn danger" id="sigDel">Remover</button>` : ''}
     </div>
   </div>
@@ -1406,7 +1406,7 @@ function renderSettings() {
   $('#sigFile').onchange = async (e) => {
     const f = e.target.files[0]; if (!f) return;
     $('#sigPrev').innerHTML = '<span class="tiny muted">Tratando a imagem…</span>';
-    try { sigNova = await limparAssinatura(f); $('#sigPrev').innerHTML = `<img src="${sigNova}" alt="Prévia da assinatura"><div class="tiny muted">Prévia. Se ficou boa, clique em Salvar.</div>`; $('#sigSave').hidden = false; }
+    try { sigNova = await limparAssinatura(f); $('#sigPrev').innerHTML = `<img src="${sigNova}" alt="Prévia da assinatura"><div class="tiny muted">Prévia. Se ficou boa, clique em Salvar.</div>`; $('#sigSave').style.display = ''; }
     catch (err) { sigNova = null; $('#sigPrev').innerHTML = `<span class="tiny" style="color:var(--red)">${esc(err.message || 'Não foi possível ler a foto.')}</span>`; }
   };
   $('#sigSave').onclick = async () => {
