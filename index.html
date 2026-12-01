@@ -585,6 +585,20 @@ const unitList = () => Object.values(S.units).sort((a, b) => String(a.number).lo
 /* ---------- Painel (admin) ---------- */
 /* ---------- Cadastros aguardando aprovação ---------- */
 const ADMIN_CAD_URL = 'https://servidor-156199361919.southamerica-east1.run.app/admin-cadastros';
+const CONFERIR_URL = 'https://servidor-156199361919.southamerica-east1.run.app/conferir-pagamentos';
+async function conferirPagamentos(manual) {
+  const b = $('#btnConf'); if (b) { b.disabled = true; b.textContent = 'Consultando o Asaas…'; }
+  try {
+    const tk = await S.auth.currentUser.getIdToken();
+    const r = await fetch(CONFERIR_URL, { method: 'POST', headers: { authorization: 'Bearer ' + tk } }).then(x => x.json());
+    S.confAt = Date.now();
+    const n = (r.log || []).filter(l => /baixado/.test(l)).length;
+    if (!r.ok) { if (manual) toast('Não foi possível consultar o Asaas agora.'); }
+    else if (n) toast(`${n} pagamento(s) novo(s) encontrado(s) no Asaas e baixado(s), com recibo.`);
+    else if (manual) toast('Tudo em dia: nenhum pagamento novo no Asaas.');
+  } catch { if (manual) toast('Não foi possível consultar o Asaas agora.'); }
+  const b2 = $('#btnConf'); if (b2) { b2.disabled = false; b2.textContent = '🔄 Atualizar pagamentos'; }
+}
 async function adminCad(acao, extra = {}) {
   const tk = await S.auth.currentUser.getIdToken();
   const r = await fetch(ADMIN_CAD_URL, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + tk }, body: JSON.stringify({ acao, ...extra }) });
@@ -683,12 +697,14 @@ function renderDashboard() {
       <div class="card kpi"><div class="lbl">Em atraso</div><div class="val" style="color:var(--red)">${brl(overdueSum)}</div><div class="sub">${overdueN} mensalidade(s), já com multa e juros</div></div>
     </div>
     <div class="card">
-      <div class="row between"><h2 style="margin:0">Cobranças e pendências de hoje</h2><span class="tiny muted">${br(ymd(today))}</span></div>
+      <div class="row between"><h2 style="margin:0">Cobranças e pendências de hoje</h2><div class="row" style="gap:8px;align-items:center"><span class="tiny muted">${br(ymd(today))}</span><button class="btn sm" id="btnConf">🔄 Atualizar pagamentos</button></div></div>
       <p class="small muted" style="margin:4px 0 12px">Atrasos, vencimentos nos próximos 3 dias, contratos terminando em até 60 dias e inquilinos sem acesso ao portal.</p>
       ${actions.length ? `<div class="list">${actions.map(actionRow).join('')}</div>` : `<div class="notice n-ok">Nada pendente hoje. Todos em dia. ✅</div>`}
     </div>
   </div>`;
   $('#app').querySelectorAll('[data-open]').forEach(b => b.onclick = () => openUnit(b.dataset.open, b.dataset.tab || 'dados'));
+  $('#btnConf').onclick = () => conferirPagamentos(true);
+  if (!S.confAt || Date.now() - S.confAt > 10 * 60e3) { S.confAt = Date.now(); setTimeout(() => conferirPagamentos(false), 0); }
 }
 function actionRow(a) {
   const u = a.u; const cfg = S.cfg; let left = '', right = '';
