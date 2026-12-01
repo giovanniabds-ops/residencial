@@ -76,6 +76,7 @@ nav.tabs a.on{background:#fff;color:var(--green)}
 .unit{cursor:pointer;transition:transform .15s, box-shadow .15s;border-top:4px solid var(--line)}
 .unit:hover{transform:translateY(-2px);box-shadow:0 12px 28px rgba(31,42,38,.1)}
 .unit:has(.p-paid){border-top-color:var(--green)}.unit:has(.p-over){border-top-color:var(--red)}.unit:has(.p-soon){border-top-color:#e0a42b}.unit:has(.p-pend){border-top-color:var(--blue)}
+.unit .pgbox{margin-top:8px;padding:8px 10px;border-radius:10px;background:var(--green-2);font-size:13px}
 .unit .num{font-family:Fraunces,Georgia,serif;font-size:30px;font-weight:600;line-height:1}
 .list{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#fff}
 .list .it{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:12px 14px;border-top:1px solid var(--line);flex-wrap:wrap}
@@ -668,20 +669,42 @@ function actionRow(a) {
 
 /* ---------- Kitnets (admin) ---------- */
 function renderUnits() {
-  const cfg = S.cfg;
-  $('#app').innerHTML = `<div class="grid g3">${unitList().map(u => {
+  const cfg = S.cfg; const cur = monthKey(todayD()); const mes = MESES[Number(cur.slice(5)) - 1];
+  const tot = { pago: 0, ant: 0, aberto: 0, atraso: 0 };
+  const cards = unitList().map(u => {
     const st = unitState(u, cfg); const cd = contractDaysLeft(u);
     const nextOpen = st.open[0];
+    const cc = st.charges.find(c => c.month === cur);
+    const pagoMes = cc && cc.status === 'paid' && !cc.prepaid ? cc.payment : null;
+    if (st.key === 'overdue') tot.atraso++;
+    if (pagoMes) tot.pago++; else if (cc && cc.prepaid) tot.ant++; else if (cc) tot.aberto++;
+    const pill = st.key === 'overdue' ? statusPill('overdue') : pagoMes ? `<span class="pill p-paid">Pago ✓ ${esc(mes.toLowerCase())}</span>` : cc && cc.prepaid ? `<span class="pill p-paid">Pago antecipado</span>` : statusPill(st.key);
+    const pagoBox = pagoMes ? `<div class="pgbox"><div>✅ <b>${esc(mes)} pago</b> em ${br(pagoMes.paidDate)} — ${brl(pagoMes.amount)}<div class="tiny muted">${esc(pagoMes.method || 'PIX')}${pagoMes.registeredBy ? (/autom/i.test(pagoMes.registeredBy) ? ' • baixa automática pelo Asaas' : ' • registrado por ' + esc(pagoMes.registeredBy)) : ''}</div></div>
+        ${pagoMes.receiptNo ? `<div class="row between" style="margin-top:6px"><span class="tiny">🧾 Recibo gerado <b>${esc(pagoMes.receiptNo)}</b></span><button class="btn sm" data-rcu="${esc(u.id)}">Ver recibo</button></div>` : `<div class="tiny" style="color:#b45309;margin-top:6px">⚠️ Pago, mas sem recibo gerado</div>`}</div>`
+      : cc && cc.prepaid ? `<div class="pgbox"><div>✅ <b>${esc(mes)}</b> já pago antecipadamente${u.prepaidUntil ? ' (até ' + br(u.prepaidUntil) + ')' : ''}</div></div>` : '';
     return `<div class="card unit" data-open="${esc(u.id)}">
-      <div class="row between"><div class="num">${esc(u.number)}</div>${statusPill(st.key)}</div>
+      <div class="row between"><div class="num">${esc(u.number)}</div>${pill}</div>
       <div style="font-weight:600;margin-top:4px">${u.status === 'occupied' ? esc(u.tenantName || 'Sem nome') : 'Disponível'}</div>
       <div class="small muted">${u.status === 'occupied' && baseValue(u) <= 0 ? 'Isento de aluguel' + (u.hasGarage ? ' (c/ garagem)' : '') : `${brl(baseValue(u))}/mês${u.hasGarage ? ' (c/ garagem)' : ''} • paga todo dia ${pad(u.dueDay || 10)}${u.status === 'occupied' && !u.cobrancaOk ? ' • <b style="color:#b45309">cobrança não liberada</b>' : ''}`}</div>
       ${u.status === 'occupied' ? `<div class="small muted">Contrato até ${br(u.contractEnd)}${cd !== null && cd <= 60 ? ` • <b style="color:${cd < 0 ? 'var(--red)' : 'var(--amber)'}">${cd < 0 ? 'vencido' : cd + ' dias'}</b>` : ''}</div>` : ''}
-      ${nextOpen ? `<div class="small" style="margin-top:6px">Em aberto: ${monthLabel(nextOpen.month)} — <b>${brl(nextOpen.amount.total)}</b></div>` : ''}
+      ${pagoBox}
+      ${nextOpen ? `<div class="small" style="margin-top:6px">Em aberto: ${monthLabel(nextOpen.month)} — <b>${brl(nextOpen.amount.total)}</b>${nextOpen.status !== 'overdue' ? ` • vence ${br(ymd(nextOpen.due))}` : ''}</div>` : ''}
       ${u.wifiName || u.energyUC ? `<div class="tiny muted" style="margin-top:6px">${u.wifiName ? 'Wi-Fi: ' + esc(u.wifiName) : ''}${u.wifiName && u.energyUC ? ' • ' : ''}${u.energyUC ? 'UC ' + esc(u.energyUC) : ''}</div>` : ''}
       ${u.status === 'occupied' && !u.email ? `<div class="tiny" style="color:var(--blue);margin-top:6px">Sem e-mail de acesso ao portal</div>` : ''}
     </div>`;
-  }).join('')}</div>`;
+  }).join('');
+  $('#app').innerHTML = `<div class="card" style="margin-bottom:14px;padding:12px 16px"><div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">
+      <b>${esc(monthLabel(cur))}:</b>
+      <span class="pill p-paid">${tot.pago} pago(s)</span>
+      ${tot.ant ? `<span class="pill p-paid">${tot.ant} pago(s) antecipado</span>` : ''}
+      <span class="pill p-pend">${tot.aberto} em aberto</span>
+      ${tot.atraso ? `<span class="pill p-over">${tot.atraso} em atraso</span>` : ''}
+    </div></div><div class="grid g3">${cards}</div>`;
+  $('#app').querySelectorAll('[data-rcu]').forEach(b => b.onclick = ev => {
+    ev.stopPropagation(); const u = unitList().find(x => x.id === b.dataset.rcu); if (!u) return;
+    const p = (u.payments || []).find(x => x.month === cur && x.status === 'paid'); if (!p) return;
+    S.openUnit = u.id; S.unitTab = 'pagamentos'; openReceiptFromAdmin(u, p);
+  });
   $('#app').querySelectorAll('[data-open]').forEach(el => el.onclick = () => openUnit(el.dataset.open));
 }
 
