@@ -651,12 +651,12 @@ function renderDashboard() {
     return;
   }
   const occ = list.filter(u => u.status === 'occupied');
-  let expected = 0, received = 0, overdueSum = 0, overdueN = 0;
+  let expected = 0, received = 0, overdueSum = 0, overdueN = 0, aReceber = 0, faltam = 0;
   const actions = [];
   occ.forEach(u => {
     const st = unitState(u, cfg);
     const c = st.charges.find(x => x.month === cur);
-    if (c && !c.prepaid) { expected += baseValue(u); if (c.status === 'paid') received += Number(c.payment.amount || 0); }
+    if (c && !c.prepaid) { expected += baseValue(u); if (c.status === 'paid') received += Number(c.payment.amount || 0); else { aReceber += baseValue(u); faltam++; } }
     st.open.forEach(o => {
       if (o.status === 'overdue') { overdueSum += o.amount.total; overdueN++; actions.push({ u, o, kind: 'overdue', sort: o.daysLeft }); }
       else if (o.status === 'soon') actions.push({ u, o, kind: 'soon', sort: 100 + o.daysLeft });
@@ -678,7 +678,7 @@ function renderDashboard() {
     ${pendingCfg ? `<div class="notice n-warn">Complete os <a href="#ajustes">Ajustes</a> (PIX, WhatsApp da administração, multa e juros) antes de enviar cobranças.</div>` : ''}
     <div class="grid g4">
       <div class="card kpi"><div class="lbl">Ocupação</div><div class="val">${occ.length}/${list.length}</div><div class="sub">${list.length - occ.length} vaga(s)</div></div>
-      <div class="card kpi"><div class="lbl">Previsto — ${monthLabel(cur)}</div><div class="val">${brl(expected)}</div><div class="sub">aluguel + garagem</div></div>
+      <div class="card kpi"><div class="lbl">A receber — ${monthLabel(cur)}</div><div class="val">${brl(aReceber)}</div><div class="sub">${faltam ? `${faltam} kitnet(s) ainda não pagaram` : 'Tudo recebido ✅'} • previsto ${brl(expected)}</div></div>
       <div class="card kpi"><div class="lbl">Recebido no mês</div><div class="val" style="color:var(--green)">${brl(received)}</div><div class="bar" style="margin-top:6px"><i style="width:${pct}%"></i></div></div>
       <div class="card kpi"><div class="lbl">Em atraso</div><div class="val" style="color:var(--red)">${brl(overdueSum)}</div><div class="sub">${overdueN} mensalidade(s), já com multa e juros</div></div>
     </div>
