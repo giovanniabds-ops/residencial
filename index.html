@@ -76,6 +76,7 @@ nav.tabs a.on{background:#fff;color:var(--green)}
 .unit{cursor:pointer;transition:transform .15s, box-shadow .15s;border-top:4px solid var(--line)}
 .unit:hover{transform:translateY(-2px);box-shadow:0 12px 28px rgba(31,42,38,.1)}
 .unit:has(.p-paid){border-top-color:var(--green)}.unit:has(.p-over){border-top-color:var(--red)}.unit:has(.p-soon){border-top-color:#e0a42b}.unit:has(.p-pend){border-top-color:var(--blue)}
+.sigprev{min-height:90px;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:6px;padding:12px;border:1px dashed var(--line);border-radius:12px;background:#fff}.sigprev img{max-height:110px;max-width:100%}.sigrec{margin-top:22px;width:260px;max-width:100%}.sigrec img{display:block;max-height:70px;max-width:220px;margin:0 0 -8px 6px}.sigrec .ln{border-top:1px solid #1f2a26;margin-bottom:4px}
 .unit .pgbox{margin-top:8px;padding:8px 10px;border-radius:10px;background:var(--green-2);font-size:13px}
 .unit .num{font-family:Fraunces,Georgia,serif;font-size:30px;font-weight:600;line-height:1}
 .list{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#fff}
@@ -293,6 +294,49 @@ function msgFor(type, u, cfg, charge) {
   return `Olá, ${n}! Aqui é da administração do Residencial Boa Esperança (Kitnet ${u.number}).`;
 }
 
+/* ============ Assinatura digitalizada ============ */
+/* Foto da assinatura em papel → PNG transparente, recortado, só com o traço */
+function limparAssinatura(file) {
+  return new Promise((res, rej) => {
+    const url = URL.createObjectURL(file); const img = new Image();
+    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('Não foi possível abrir a foto.')); };
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      const k = Math.min(1, 1600 / Math.max(img.width, img.height));
+      const W = Math.round(img.width * k), H = Math.round(img.height * k);
+      const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
+      x.drawImage(img, 0, 0, W, H); const d = x.getImageData(0, 0, W, H);
+      /* fundo estimado com imagem reduzida (corrige sombra e luz desigual) */
+      const sw = Math.max(8, Math.round(W / 24)), sh = Math.max(8, Math.round(H / 24));
+      const s = document.createElement('canvas'); s.width = sw; s.height = sh; const sx = s.getContext('2d');
+      sx.filter = 'blur(2px)'; sx.drawImage(c, 0, 0, sw, sh);
+      const b = document.createElement('canvas'); b.width = W; b.height = H; const bx = b.getContext('2d');
+      bx.imageSmoothingQuality = 'high'; bx.drawImage(s, 0, 0, W, H); const bg = bx.getImageData(0, 0, W, H).data;
+      const p = d.data; let minX = W, minY = H, maxX = -1, maxY = -1, tinta = 0;
+      const lum = (a, i) => 0.299 * a[i] + 0.587 * a[i + 1] + 0.114 * a[i + 2];
+      for (let i = 0, n = 0; i < p.length; i += 4, n++) {
+        const r = lum(p, i) / Math.max(40, lum(bg, i));
+        const a = Math.max(0, Math.min(1, (0.82 - r) / 0.22));
+        /* traço azul-marinho escuro, mantendo a borda suave */
+        p[i] = 22; p[i + 1] = 34; p[i + 2] = 82; p[i + 3] = Math.round(a * 255);
+        if (a > 0.35) { tinta++; const X = n % W, Y = (n / W) | 0; if (X < minX) minX = X; if (X > maxX) maxX = X; if (Y < minY) minY = Y; if (Y > maxY) maxY = Y; }
+      }
+      if (maxX < 0 || tinta < 80) return rej(new Error('Não encontrei a assinatura na foto. Tente com mais luz e caneta escura.'));
+      if (tinta > W * H * 0.25) return rej(new Error('A foto ficou escura ou com muita sombra. Tente de novo com mais luz, em papel branco.'));
+      x.putImageData(d, 0, 0);
+      const pad = 12; minX = Math.max(0, minX - pad); minY = Math.max(0, minY - pad); maxX = Math.min(W - 1, maxX + pad); maxY = Math.min(H - 1, maxY + pad);
+      const cw = maxX - minX + 1, ch = maxY - minY + 1, k2 = Math.min(1, 700 / cw, 260 / ch);
+      const o = document.createElement('canvas'); o.width = Math.round(cw * k2); o.height = Math.round(ch * k2);
+      const ox = o.getContext('2d'); ox.imageSmoothingQuality = 'high'; ox.drawImage(c, minX, minY, cw, ch, 0, 0, o.width, o.height);
+      res(o.toDataURL('image/png'));
+    };
+    img.src = url;
+  });
+}
+function sigBlock(cfg) {
+  return `<div class="sigrec">${cfg.signatureImg ? `<img src="${cfg.signatureImg}" alt="Assinatura">` : ''}<div class="ln"></div><div class="tiny">${esc(cfg.pixHolder || 'Administração do Residencial Boa Esperança')}</div><div class="tiny muted">Recebedor(a)</div></div>`;
+}
+
 /* ============ Recibo ============ */
 function receiptText(u, p, cfg) {
   return `RECIBO DE ALUGUEL Nº ${p.receiptNo}\nResidencial Boa Esperança${cfg.address ? ' — ' + cfg.address : ''}\n\nRecebemos de ${u.tenantName}${u.cpf ? ', CPF ' + u.cpf : ''}, a importância de ${brl(p.amount)} referente ao aluguel da Kitnet ${u.number}, mês de ${monthLabel(p.month)} (vencimento ${br(p.dueDate)}), pago em ${br(p.paidDate)} via ${p.method || 'PIX'}.` +
@@ -310,7 +354,11 @@ async function downloadReceipt(u, p, cfg) {
     doc.text('Recibo de aluguel', 40, 58);
     doc.setTextColor(28, 35, 33); doc.setFontSize(12);
     const lines = doc.splitTextToSize(text, 515); doc.text(lines, 40, 110);
-    const y = 110 + lines.length * 16 + 50;
+    let y = 110 + lines.length * 16 + 50;
+    if (cfg.signatureImg) {
+      try { const ip = doc.getImageProperties(cfg.signatureImg); let w = 200, h = w * ip.height / ip.width; if (h > 70) { h = 70; w = h * ip.width / ip.height; }
+        y += 30; doc.addImage(cfg.signatureImg, 'PNG', 45, y - h + 6, w, h, 'assinatura', 'FAST'); } catch (e) { /* segue sem a imagem */ }
+    }
     doc.line(40, y, 300, y); doc.setFontSize(10); doc.text(cfg.pixHolder || 'Administração', 40, y + 14);
     doc.text(`Emitido em ${br(ymd(new Date()))}`, 40, y + 28);
     doc.save(`Recibo_Kitnet${u.number}_${p.month}.pdf`);
@@ -318,7 +366,7 @@ async function downloadReceipt(u, p, cfg) {
 }
 function openReceipt(u, p, cfg) {
   openModal(`Recibo nº ${esc(p.receiptNo)}`, `
-    <div class="card" style="white-space:pre-wrap">${esc(receiptText(u, p, cfg))}</div>
+    <div class="card"><div style="white-space:pre-wrap">${esc(receiptText(u, p, cfg))}</div>${sigBlock(cfg)}</div>
     <div class="row" style="margin-top:12px">
       <button class="btn pri" id="rcCopy">Copiar texto do recibo</button>
       <button class="btn" id="rcPdf">Baixar PDF</button>
@@ -1327,6 +1375,17 @@ function renderSettings() {
     </div>
     <div class="row" style="justify-content:flex-end"><button class="btn pri">Salvar ajustes</button></div>
   </form>
+  <div class="card stack" id="sigCard">
+    <h2>Assinatura no recibo</h2>
+    <p class="small muted" style="margin:0">Sai em cima da linha de assinatura de todos os recibos (na tela e no PDF, também no portal do inquilino), em nome de <b>${esc(c.pixHolder || 'quem recebe')}</b>.</p>
+    <div class="sigprev" id="sigPrev">${c.signatureImg ? `<img src="${c.signatureImg}" alt="Assinatura">` : '<span class="tiny muted">Nenhuma assinatura cadastrada</span>'}</div>
+    <div class="tiny muted">Como fazer: assinar com caneta preta ou azul em papel branco liso, fotografar de perto, de cima e com boa luz (sem sombra). O fundo é removido automaticamente.</div>
+    <div class="row">
+      <label class="btn">📷 Escolher foto da assinatura<input type="file" id="sigFile" accept="image/*" hidden></label>
+      <button class="btn pri" id="sigSave" hidden>Salvar assinatura</button>
+      ${c.signatureImg ? `<button class="btn danger" id="sigDel">Remover</button>` : ''}
+    </div>
+  </div>
   <div class="card stack">
     <h2>Fotos do residencial</h2>
     <p class="small muted" style="margin:0">Fotos do Perfil da Empresa no Google. A primeira aparece no topo da página.</p>
@@ -1343,6 +1402,22 @@ function renderSettings() {
   </div>
   </div>`;
   bindAvisoForm('avAll', 'todos', 'todos os inquilinos');
+  let sigNova = null;
+  $('#sigFile').onchange = async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    $('#sigPrev').innerHTML = '<span class="tiny muted">Tratando a imagem…</span>';
+    try { sigNova = await limparAssinatura(f); $('#sigPrev').innerHTML = `<img src="${sigNova}" alt="Prévia da assinatura"><div class="tiny muted">Prévia. Se ficou boa, clique em Salvar.</div>`; $('#sigSave').hidden = false; }
+    catch (err) { sigNova = null; $('#sigPrev').innerHTML = `<span class="tiny" style="color:var(--red)">${esc(err.message || 'Não foi possível ler a foto.')}</span>`; }
+  };
+  $('#sigSave').onclick = async () => {
+    if (!sigNova) return;
+    try { await S.db.doc('config/main').set({ signatureImg: sigNova, signatureAt: new Date().toISOString() }, { merge: true }); S.cfg = { ...S.cfg, signatureImg: sigNova }; toast('Assinatura salva. Já aparece nos recibos.'); renderSettings(); }
+    catch { toast('Não foi possível salvar a assinatura.'); }
+  };
+  if ($('#sigDel')) $('#sigDel').onclick = () => {
+    const b = $('#sigDel'); b.textContent = 'Confirmar remoção';
+    b.onclick = async () => { try { await S.db.doc('config/main').set({ signatureImg: firebase.firestore.FieldValue.delete() }, { merge: true }); const n = { ...S.cfg }; delete n.signatureImg; S.cfg = n; toast('Assinatura removida.'); renderSettings(); } catch { toast('Não foi possível remover.'); } };
+  };
   $('#cfgForm').onsubmit = async (e) => {
     e.preventDefault(); const f = new FormData(e.target);
     const next = { ...S.cfg, pixType: f.get('pixType'), pixKey: String(f.get('pixKey')).trim(), pixHolder: String(f.get('pixHolder')).trim(),
